@@ -61,6 +61,20 @@ manual_install() {
     echo "No root or passwordless sudo available; downloading build tools manually..."
     mkdir -p "${EXTRACT_DIR}"
 
+    # Refresh the apt package index without root by using a custom lists dir.
+    # Without this, apt-get download tries to fetch stale package versions
+    # that have been removed from the mirrors (404 Not Found).
+    local apt_lists="${EXTRACT_DIR}/apt-lists"
+    mkdir -p "${apt_lists}/partial"
+    echo "Updating package index (no root)..."
+    apt-get update \
+        -o Dir::State::Lists="${apt_lists}" \
+        -o Dir::State::status=/dev/null \
+        -o APT::Sandbox::User=root \
+        -o Acquire::AllowInsecureRepositories=true \
+        -o Acquire::AllowDowngradeToInsecureRepositories=true \
+        2>/dev/null || true
+
     # Resolve the full dependency closure for the packages we need.
     PKGS="gcc-aarch64-linux-gnu g++-aarch64-linux-gnu device-tree-compiler \
           mmdebstrap e2fsprogs parted u-boot-tools git build-essential \
@@ -72,7 +86,7 @@ manual_install() {
         ALL_PKGS="${ALL_PKGS} ${pkg}"
         # Recursively collect dependencies (no recommends/suggests/conflicts)
         if command -v apt-cache >/dev/null 2>&1; then
-            deps="$(apt-cache depends --recurse \
+            deps="$(apt-cache -o Dir::State::Lists="${apt_lists}" -o Dir::State::status=/dev/null depends --recurse \
                 --no-recommends --no-suggests --no-conflicts \
                 --no-breaks --no-replaces --no-enhances \
                 "${pkg}" 2>/dev/null | grep -E '^[A-Za-z0-9:+.-]+$' | sort -u || true)"
@@ -83,7 +97,12 @@ manual_install() {
     ALL_PKGS="$(echo ${ALL_PKGS} | tr ' ' '\n' | sort -u | tr '\n' ' ')"
 
     echo "Downloading packages: ${ALL_PKGS}"
-    ( cd "${EXTRACT_DIR}" && apt-get download ${ALL_PKGS} ) || true
+    # Download packages one at a time so a single 404 doesn't abort the rest.
+    local failed=0
+    for pkg in ${ALL_PKGS}; do
+        ( cd "${EXTRACT_DIR}" && apt-get download -o Dir::State::Lists="${apt_lists}" "${pkg}" ) 2>/dev/null || failed=$((failed + 1))
+    done
+    echo "Download failures: ${failed}"
 
     # Extract every .deb we managed to download
     local count=0

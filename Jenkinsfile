@@ -82,10 +82,13 @@ pipeline {
                 sh '''
                     set +e
                     echo "=== Installing Build Dependencies (best effort) ==="
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     if [ "$(id -u)" -eq 0 ]; then
                         SUDO=""
-                    elif sudo -n true 2>/dev/null; then
+                    elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
                         SUDO="sudo -n"
+                    elif command -v sudo >/dev/null 2>&1 && sudo -A true 2>/dev/null; then
+                        SUDO="sudo -A"
                     else
                         echo "WARNING: No root or passwordless sudo on Jenkins agent; skipping dependency install."
                         echo "Ensure the required tools are already installed on the agent."
@@ -106,12 +109,16 @@ pipeline {
             steps {
                 sh '''
                     set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     mkdir -p "${WORK_DIR}" "${OUT_DIR}"
                     REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted"
                     MISSING=""
                     for cmd in ${REQUIRED_CMDS}; do
                         if ! command -v "${cmd}" >/dev/null 2>&1; then
-                            MISSING="${MISSING} ${cmd}"
+                            # Try common sbin locations as fallback
+                            if [ ! -x "/usr/sbin/${cmd}" ] && [ ! -x "/sbin/${cmd}" ]; then
+                                MISSING="${MISSING} ${cmd}"
+                            fi
                         fi
                     done
                     if [ -n "${MISSING}" ]; then
@@ -128,6 +135,7 @@ pipeline {
             steps {
                 sh '''
                     set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     if [ ! -d "${SRC_DIR}/.git" ]; then
                         git clone --branch "${KERNEL_REF}" --depth=1 "${KERNEL_REPO}" "${SRC_DIR}" \\
                             || { git clone --depth=1 "${KERNEL_REPO}" "${SRC_DIR}"; git -C "${SRC_DIR}" fetch --depth=1 origin "${KERNEL_REF}"; git -C "${SRC_DIR}" checkout FETCH_HEAD; }
@@ -143,6 +151,7 @@ pipeline {
             steps {
                 sh '''
                     set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     cd "${SRC_DIR}"
                     make mrproper
                     make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" defconfig
@@ -188,6 +197,7 @@ pipeline {
             steps {
                 sh '''
                     set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     cd "${SRC_DIR}"
                     NPROC="$(nproc)"
                     make -j"${NPROC}" ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" \\
@@ -204,6 +214,7 @@ pipeline {
             steps {
                 sh '''
                     set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     rm -rf "${ROOTFS_DIR}"
                     mkdir -p "${ROOTFS_DIR}"
                     BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo"
@@ -248,6 +259,7 @@ EOF
             steps {
                 sh '''
                     set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     IMG_PATH="${OUT_DIR}/${IMG_NAME}"
                     MNT_DIR="${WORK_DIR}/mnt-root"
                     mkdir -p "${MNT_DIR}"

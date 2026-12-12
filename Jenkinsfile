@@ -66,9 +66,9 @@ pipeline {
         ROOTFS_DIR = "${env.WORKSPACE}/build-work/rootfs-trixie-arm64"
         OUT_DIR = "${env.WORKSPACE}/output"
         IMG_NAME = "pinebook-trixie-arm64-${VERSION}.img"
-        # Expose pipeline parameters as environment variables so they are
-        # visible inside single-quoted sh '''...''' blocks (Groovy does not
-        # interpolate ${params.X} there, but exported env vars reach bash).
+        // Expose pipeline parameters as environment variables so they are
+        // visible inside single-quoted sh '''...''' blocks (Groovy does not
+        // interpolate ${params.X} there, but exported env vars reach bash).
         KERNEL_REF = "${params.KERNEL_REF}"
         KERNEL_REPO = "${params.KERNEL_REPO}"
         IMG_SIZE_GB = "${params.IMG_SIZE_GB}"

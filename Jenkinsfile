@@ -93,7 +93,7 @@ pipeline {
                     ${SUDO} apt-get update
                     ${SUDO} apt-get install -y \
                         git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd \
-                        device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools \
+                        device-tree-compiler mmdebstrap e2fsprogs parted u-boot-tools \
                         gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support
                     echo "Build dependencies installed"
                 '''
@@ -105,7 +105,7 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     mkdir -p "${WORK_DIR}" "${OUT_DIR}"
-                    REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted u-boot-update"
+                    REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted"
                     MISSING=""
                     for cmd in ${REQUIRED_CMDS}; do
                         if ! command -v "${cmd}" >/dev/null 2>&1; then
@@ -300,9 +300,17 @@ EOF
                     cat <<EOF > "${MNT_DIR}/etc/fstab"
 UUID=${ROOT_UUID}  /  ext4  errors=remount-ro,noatime  0  1
 EOF
-                    chroot "${MNT_DIR}" /bin/bash -euo pipefail -c '
-                        u-boot-update
-                    '
+                    # Generate extlinux.conf manually (u-boot-update is not available as a Debian package)
+                    mkdir -p "${MNT_DIR}/boot/extlinux"
+                    cat > "${MNT_DIR}/boot/extlinux/extlinux.conf" <<EXLINUX_EOF
+DEFAULT linux
+LABEL linux
+    MENU LABEL Debian Trixie (Pinebook A64) ${KVER}
+    KERNEL /boot/vmlinuz-${KVER}
+    INITRD /boot/initrd.img-${KVER}
+    FDT /boot/dtbs/${KVER}/allwinner/sun50i-a64-pinebook.dtb
+    APPEND console=ttyS0,115200 console=tty0 rootwait rw
+EXLINUX_EOF
                     rm -rf "${MNT_DIR}/tmp/kernel-pkg"
                     # Flash U-Boot + SPL at sector 8 KiB when a binary is provided
                     if [ -n "${UBOOT_SPL_BIN}" ] && [ -f "${UBOOT_SPL_BIN}" ]; then

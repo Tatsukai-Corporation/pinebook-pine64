@@ -80,27 +80,10 @@ pipeline {
         stage('Install Build Dependencies') {
             steps {
                 sh '''
-                    set +e
-                    echo "=== Installing Build Dependencies (best effort) ==="
+                    set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    if [ "$(id -u)" -eq 0 ]; then
-                        SUDO=""
-                    elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-                        SUDO="sudo -n"
-                    elif command -v sudo >/dev/null 2>&1 && sudo -A true 2>/dev/null; then
-                        SUDO="sudo -A"
-                    else
-                        echo "WARNING: No root or passwordless sudo on Jenkins agent; skipping dependency install."
-                        echo "Ensure the required tools are already installed on the agent."
-                        exit 0
-                    fi
-                    set -e
-                    ${SUDO} apt-get update
-                    ${SUDO} apt-get install -y \
-                        git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd \
-                        device-tree-compiler mmdebstrap e2fsprogs parted u-boot-tools \
-                        gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support
-                    echo "Build dependencies installed"
+                    chmod +x scripts/install-build-tools.sh
+                    ./scripts/install-build-tools.sh
                 '''
             }
         }
@@ -115,7 +98,6 @@ pipeline {
                     MISSING=""
                     for cmd in ${REQUIRED_CMDS}; do
                         if ! command -v "${cmd}" >/dev/null 2>&1; then
-                            # Try common sbin locations as fallback
                             if [ ! -x "/usr/sbin/${cmd}" ] && [ ! -x "/sbin/${cmd}" ]; then
                                 MISSING="${MISSING} ${cmd}"
                             fi
@@ -125,6 +107,7 @@ pipeline {
                         echo "ERROR: Missing tools on Jenkins agent:${MISSING}"
                         echo "Install them on the agent with:"
                         echo "  apt-get update && apt-get install -y git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support"
+                        echo "Or run: ./scripts/install-build-tools.sh"
                         exit 1
                     fi
                 '''

@@ -18,9 +18,7 @@
 //   INCLUDE_MATE  install minimal MATE desktop + LightDM (default: true)
 
 pipeline {
-    agent {
-        label 'riscv64-build'  // Requires Debian 13 agent with cross-compilation toolchain
-    }
+    agent { label 'debian-builder' }
 
     options {
         timeout(time: 4, unit: 'HOURS')
@@ -79,6 +77,29 @@ pipeline {
     }
 
     stages {
+        stage('Install Build Dependencies') {
+            steps {
+                sh '''
+                    set -euo pipefail
+                    echo "=== Installing Build Dependencies ==="
+                    if [ "$(id -u)" -eq 0 ]; then
+                        SUDO=""
+                    elif sudo -n true 2>/dev/null; then
+                        SUDO="sudo -n"
+                    else
+                        echo "ERROR: Need root or passwordless sudo to install build dependencies on the Jenkins agent"
+                        exit 1
+                    fi
+                    ${SUDO} apt-get update
+                    ${SUDO} apt-get install -y \
+                        git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd \
+                        device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools \
+                        gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support
+                    echo "Build dependencies installed"
+                '''
+            }
+        }
+
         stage('Prepare Workspace & Check Tools') {
             steps {
                 sh '''

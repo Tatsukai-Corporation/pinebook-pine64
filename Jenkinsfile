@@ -18,7 +18,9 @@
 //   INCLUDE_MATE  install minimal MATE desktop + LightDM (default: true)
 
 pipeline {
-    agent { label 'debian-builder' }
+    agent {
+        label 'riscv64-build'  // Requires Debian 13 agent with cross-compilation toolchain
+    }
 
     options {
         timeout(time: 4, unit: 'HOURS')

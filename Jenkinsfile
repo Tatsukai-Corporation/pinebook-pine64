@@ -80,16 +80,18 @@ pipeline {
         stage('Install Build Dependencies') {
             steps {
                 sh '''
-                    set -euo pipefail
-                    echo "=== Installing Build Dependencies ==="
+                    set +e
+                    echo "=== Installing Build Dependencies (best effort) ==="
                     if [ "$(id -u)" -eq 0 ]; then
                         SUDO=""
                     elif sudo -n true 2>/dev/null; then
                         SUDO="sudo -n"
                     else
-                        echo "ERROR: Need root or passwordless sudo to install build dependencies on the Jenkins agent"
-                        exit 1
+                        echo "WARNING: No root or passwordless sudo on Jenkins agent; skipping dependency install."
+                        echo "Ensure the required tools are already installed on the agent."
+                        exit 0
                     fi
+                    set -e
                     ${SUDO} apt-get update
                     ${SUDO} apt-get install -y \
                         git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd \

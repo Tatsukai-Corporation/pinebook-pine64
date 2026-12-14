@@ -227,7 +227,7 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # Remove any previous rootfs. Build #10 (before --mode=proot)
+                    # Remove any previous rootfs. Build #10 (before --mode=chrootless)
                     # left root-owned files that the Jenkins user cannot delete,
                     # and sudo -A has no askpass in Jenkins context. Try rm first;
                     # if it fails, move the directory aside (rename only needs
@@ -246,7 +246,7 @@ pipeline {
                     fi
                     mmdebstrap \\
                         --arch=arm64 \\
-                        --mode=proot \\
+                        --mode=chrootless \\
                         --variant=minbase \\
                         --components="main,contrib,non-free,non-free-firmware" \\
                         --include="${BASE_PKGS}${DESKTOP_PKGS}" \\
@@ -368,7 +368,7 @@ EXLINUX_EOF
             sh '''
                 set +e
                 # Build #10 created root-owned files in rootfs-trixie-arm64
-                # (mmdebstrap without --mode=proot). Try plain rm first,
+                # (mmdebstrap without --mode=chrootless). Try plain rm first,
                 # fall back to sudo -A for root-owned files.
                 rm -rf "${WORK_DIR}" 2>/dev/null || \
                     sudo -A rm -rf "${WORK_DIR}" 2>/dev/null || true

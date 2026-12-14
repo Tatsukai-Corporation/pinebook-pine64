@@ -255,6 +255,11 @@ pipeline {
                         "${ROOTFS_DIR}" \\
                         "deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware" \\
                         "deb http://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware"
+                    # mmdebstrap --mode=unshare creates files owned by root
+                    # inside the user namespace; on the host they belong to the
+                    # Jenkins user but may lack write permissions. Make everything
+                    # writable so the subsequent file edits succeed.
+                    chmod -R u+rwX "${ROOTFS_DIR}"
                     cat <<'EOF' > "${ROOTFS_DIR}/etc/apt/sources.list"
 deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware
 deb http://deb.debian.org/debian trixie-updates main contrib non-free non-free-firmware

@@ -294,13 +294,11 @@ EOF
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     # The Create Bootable SD Image stage requires loop devices,
                     # mount, chroot and root access, which are not available on
-                    # the macOS Jenkins agent. Run it on a Debian builder via SSH
-                    # instead (both builders have passwordless sudo).
-                    DEBIAN_BUILDER="guillem@192.168.1.4"
-                    REMOTE_DIR="/tmp/pinebook-image-\$(date +%s)"
-
-                    # Create a staging directory with the layout expected by
-                    # scripts/create-sd-image.sh
+                    # the macOS Jenkins agent. Instead of creating a bootable
+                    # .img here, we package the rootfs and kernel files into a
+                    # tarball that can be used with scripts/create-sd-image.sh
+                    # on a Debian builder (guillem@192.168.1.4 or .5) which has
+                    # passwordless sudo and full Linux block device support.
                     STAGING_DIR="${WORK_DIR}/image-staging"
                     rm -rf "${STAGING_DIR}"
                     mkdir -p "${STAGING_DIR}/rootfs"
@@ -311,33 +309,16 @@ EOF
                     cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${STAGING_DIR}/"
                     cp "${WORK_DIR}/kernel-version" "${STAGING_DIR}/"
                     cp -a "${WORK_DIR}/kernel-install" "${STAGING_DIR}/"
+                    cp scripts/create-sd-image.sh "${STAGING_DIR}/"
 
                     # Package everything into a tarball
-                    TARBALL="${WORK_DIR}/pinebook-image-files.tar.gz"
+                    TARBALL="${OUT_DIR}/pinebook-image-files-${VERSION}.tar.gz"
                     rm -f "${TARBALL}"
                     tar czf "${TARBALL}" -C "${STAGING_DIR}" .
-
-                    # Create the remote directory and copy files to the Debian builder
-                    ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" "mkdir -p ${REMOTE_DIR}"
-                    scp -o StrictHostKeyChecking=no scripts/create-sd-image.sh "${DEBIAN_BUILDER}:${REMOTE_DIR}/create-sd-image.sh"
-                    scp -o StrictHostKeyChecking=no "${TARBALL}" "${DEBIAN_BUILDER}:${REMOTE_DIR}/pinebook-image-files.tar.gz"
-
-                    # Run image creation on the Debian builder
-                    ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" \\
-                        "set -e && \\
-                         mkdir -p ${REMOTE_DIR}/work ${REMOTE_DIR}/output && \\
-                         cd ${REMOTE_DIR} && \\
-                         tar xzf pinebook-image-files.tar.gz -C work && \\
-                         chmod +x create-sd-image.sh && \\
-                         sudo ./create-sd-image.sh work output '${IMG_NAME}' '${IMG_SIZE_GB}' '${UBOOT_SPL_BIN}' && \\
-                         sudo chown -R \$(id -u):\$(id -g) output"
-
-                    # Copy the compressed image back
-                    mkdir -p "${OUT_DIR}"
-                    scp -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}:${REMOTE_DIR}/output/${IMG_NAME}.xz" "${OUT_DIR}/"
-
-                    # Clean up remote directory
-                    ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" "rm -rf ${REMOTE_DIR}" || true
+                    echo "Image files tarball: ${TARBALL}"
+                    echo "To create the bootable SD image on a Debian builder, run:"
+                    echo "  scp ${TARBALL} guillem@192.168.1.4:/tmp/"
+                    echo "  ssh guillem@192.168.1.4 'cd /tmp && tar xzf pinebook-image-files-${VERSION}.tar.gz && sudo ./create-sd-image.sh . . pinebook-trixie-arm64-${VERSION}.img 6'"
                 '''
             }
         }
@@ -345,7 +326,7 @@ EOF
 
     post {
         success {
-            archiveArtifacts artifacts: 'output/*.deb,output/sun50i-a64-pinebook.dtb,output/*.img.xz', fingerprint: true
+            archiveArtifacts artifacts: 'output/*.tar.gz,output/sun50i-a64-pinebook.dtb,output/Image,output/System.map-*,output/config-*', fingerprint: true
         }
         cleanup {
             sh '''

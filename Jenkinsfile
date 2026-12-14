@@ -74,7 +74,7 @@ pipeline {
         // Shared libraries needed by the manually installed gcc / cross-gcc
         // (e.g. libisl.so.23 for cc1). LD_LIBRARY_PATH exported by the
         // install script doesn't persist across stages either.
-        LD_LIBRARY_PATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/lib/x86_64-linux-gnu:${env.WORKSPACE}/.pinebook-tools/extracted/usr/lib:${env.LD_LIBRARY_PATH:-}"
+        LD_LIBRARY_PATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/lib/x86_64-linux-gnu:${env.WORKSPACE}/.pinebook-tools/extracted/usr/lib"
         // Expose pipeline parameters as environment variables so they are
         // visible inside single-quoted sh '''...''' blocks (Groovy does not
         // interpolate ${params.X} there, but exported env vars reach bash).

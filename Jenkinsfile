@@ -218,7 +218,16 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    rm -rf "${ROOTFS_DIR}"
+                    # Remove any previous rootfs. Build #10 (before --mode=proot)
+                    # left root-owned files that the Jenkins user cannot delete,
+                    # and sudo -A has no askpass in Jenkins context. Try rm first;
+                    # if it fails, move the directory aside (rename only needs
+                    # write permission on the parent directory, which Jenkins has)
+                    # and create a fresh rootfs.
+                    if [ -d "${ROOTFS_DIR}" ]; then
+                        rm -rf "${ROOTFS_DIR}" 2>/dev/null || \
+                            mv "${ROOTFS_DIR}" "${ROOTFS_DIR}.old.$(date +%s)" 2>/dev/null || true
+                    fi
                     mkdir -p "${ROOTFS_DIR}"
                     BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo"
                     if [ "${INCLUDE_MATE}" = "true" ]; then
@@ -354,6 +363,10 @@ EXLINUX_EOF
                 # fall back to sudo -A for root-owned files.
                 rm -rf "${WORK_DIR}" 2>/dev/null || \
                     sudo -A rm -rf "${WORK_DIR}" 2>/dev/null || true
+                # Also clean up rootfs directories moved aside by the
+                # Build RootFS stage (may contain root-owned files).
+                rm -rf "${WORK_DIR}"/rootfs-trixie-arm64.old.* 2>/dev/null || \
+                    sudo -A rm -rf "${WORK_DIR}"/rootfs-trixie-arm64.old.* 2>/dev/null || true
             '''
         }
     }

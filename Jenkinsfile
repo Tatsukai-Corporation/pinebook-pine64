@@ -149,6 +149,12 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
+                    # Host compiler (HOSTCC) needs C headers for host tools like fixdep.
+                    # The manually extracted libc6-dev headers live under
+                    # .pinebook-tools/extracted/usr/include; export C_INCLUDE_PATH
+                    # explicitly so make defconfig can find sys/types.h etc.
+                    export C_INCLUDE_PATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include"
+                    export CPATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include"
                     cd "${SRC_DIR}"
                     make mrproper
                     make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" defconfig
@@ -195,6 +201,9 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
+                    # Host compiler (HOSTCC) needs C headers for host tools.
+                    export C_INCLUDE_PATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include"
+                    export CPATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include"
                     cd "${SRC_DIR}"
                     NPROC="$(nproc)"
                     KVER="$(make -s kernelrelease ARCH="${ARCH}")"

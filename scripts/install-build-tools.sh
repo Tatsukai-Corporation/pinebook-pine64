@@ -79,7 +79,7 @@ manual_install() {
     PKGS="gcc-aarch64-linux-gnu g++-aarch64-linux-gnu device-tree-compiler \
           mmdebstrap e2fsprogs parted u-boot-tools git build-essential \
           bc bison flex libssl-dev libelf-dev lz4 zstd qemu-user-static \
-          binfmt-support proot"
+          binfmt-support proot libc6-dev"
 
     ALL_PKGS=""
     for pkg in ${PKGS}; do
@@ -135,7 +135,7 @@ if try_sudo_install; then
         git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd \
         device-tree-compiler mmdebstrap e2fsprogs parted u-boot-tools \
         gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static \
-        binfmt-support proot
+        binfmt-support proot libc6-dev
 else
     manual_install
 fi

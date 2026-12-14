@@ -66,6 +66,11 @@ pipeline {
         ROOTFS_DIR = "${env.WORKSPACE}/build-work/rootfs-trixie-arm64"
         OUT_DIR = "${env.WORKSPACE}/output"
         IMG_NAME = "pinebook-trixie-arm64-${VERSION}.img"
+        // Tools installed by scripts/install-build-tools.sh live under
+        // .pinebook-tools/extracted/. Prepend them to PATH so every stage
+        // can find them (the script's own PATH export doesn't persist across
+        // Jenkins stages).
+        PATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/bin:${env.WORKSPACE}/.pinebook-tools/extracted/usr/sbin:${env.PATH}"
         // Expose pipeline parameters as environment variables so they are
         // visible inside single-quoted sh '''...''' blocks (Groovy does not
         // interpolate ${params.X} there, but exported env vars reach bash).

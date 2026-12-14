@@ -134,7 +134,8 @@ if try_sudo_install; then
     ${SUDO:-} apt-get install -y \
         git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd \
         device-tree-compiler mmdebstrap e2fsprogs parted u-boot-tools \
-        gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support
+        gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static \
+        binfmt-support proot
 else
     manual_install
 fi

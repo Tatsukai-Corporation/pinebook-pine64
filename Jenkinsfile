@@ -342,7 +342,14 @@ EXLINUX_EOF
             archiveArtifacts artifacts: 'output/*.deb,output/sun50i-a64-pinebook.dtb,output/*.img.xz', fingerprint: true
         }
         cleanup {
-            sh 'rm -rf "${WORK_DIR}"'
+            sh '''
+                set +e
+                # Build #10 created root-owned files in rootfs-trixie-arm64
+                # (mmdebstrap without --mode=proot). Try plain rm first,
+                # fall back to sudo -A for root-owned files.
+                rm -rf "${WORK_DIR}" 2>/dev/null || \
+                    sudo -A rm -rf "${WORK_DIR}" 2>/dev/null || true
+            '''
         }
     }
 }

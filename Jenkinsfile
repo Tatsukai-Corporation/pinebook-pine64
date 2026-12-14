@@ -176,19 +176,25 @@ pipeline {
             }
         }
 
-        stage('Cross-Compile Kernel, Modules, DTB & DEB') {
+        stage('Cross-Compile Kernel, Modules & DTB') {
             steps {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     cd "${SRC_DIR}"
                     NPROC="$(nproc)"
+                    KVER="$(make -s kernelrelease ARCH="${ARCH}")"
                     make -j"${NPROC}" ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" \\
                         Image modules allwinner/sun50i-a64-pinebook.dtb
-                    make -j"${NPROC}" ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" bindeb-pkg
+                    # Install modules into a staging dir (no root needed with INSTALL_MOD_PATH,
+                    # and no debhelper/libssl build dependencies unlike bindeb-pkg).
+                    make -j"${NPROC}" ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" \\
+                        INSTALL_MOD_PATH="${WORK_DIR}/kernel-install" modules_install
                     cp arch/arm64/boot/Image "${OUT_DIR}/Image"
                     cp arch/arm64/boot/dts/allwinner/sun50i-a64-pinebook.dtb "${OUT_DIR}/sun50i-a64-pinebook.dtb"
-                    cp "${WORK_DIR}"/*.deb "${OUT_DIR}/"
+                    cp System.map "${OUT_DIR}/System.map-${KVER}"
+                    cp .config "${OUT_DIR}/config-${KVER}"
+                    echo "KERNEL_VERSION=${KVER}" > "${WORK_DIR}/kernel-version"
                 '''
             }
         }
@@ -270,29 +276,29 @@ EOF
                     mkfs.ext4 -F -L "debian-root" "${PART_DEV}"
                     mount "${PART_DEV}" "${MNT_DIR}"
                     cp -a "${ROOTFS_DIR}/." "${MNT_DIR}/"
-                    # Copy the compiled kernel .deb and DTB into the image
-                    mkdir -p "${MNT_DIR}/tmp/kernel-pkg"
-                    cp "${WORK_DIR}"/linux-image-*.deb "${MNT_DIR}/tmp/kernel-pkg/"
-                    [ -f "${WORK_DIR}"/linux-headers-*.deb ] && cp "${WORK_DIR}"/linux-headers-*.deb "${MNT_DIR}/tmp/kernel-pkg/"
+                    # Install the compiled kernel directly into the image (no .deb packages,
+                    # avoids debhelper/libssl build dependencies on the agent).
+                    . "${WORK_DIR}/kernel-version"
+                    export KERNEL_VERSION
+                    mkdir -p "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner"
+                    cp "${OUT_DIR}/Image" "${MNT_DIR}/boot/vmlinuz-${KERNEL_VERSION}"
+                    cp "${OUT_DIR}/System.map-${KERNEL_VERSION}" "${MNT_DIR}/boot/System.map-${KERNEL_VERSION}"
+                    cp "${OUT_DIR}/config-${KERNEL_VERSION}" "${MNT_DIR}/boot/config-${KERNEL_VERSION}"
+                    cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}" "${MNT_DIR}/lib/modules/"
+                    cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb"
                     mount --bind /dev "${MNT_DIR}/dev"
                     mount --bind /dev/pts "${MNT_DIR}/dev/pts"
                     mount -t proc proc "${MNT_DIR}/proc"
                     mount -t sysfs sys "${MNT_DIR}/sys"
                     chroot "${MNT_DIR}" /bin/bash -euo pipefail -c '
-                        dpkg -i /tmp/kernel-pkg/linux-image-*.deb
-                        if ls /tmp/kernel-pkg/linux-headers-*.deb >/dev/null 2>&1; then
-                            dpkg -i /tmp/kernel-pkg/linux-headers-*.deb
-                        fi
+                        depmod -a "${KERNEL_VERSION}"
+                        update-initramfs -c -k "${KERNEL_VERSION}"
                         systemctl enable NetworkManager
                         if [ -e /lib/systemd/system/lightdm.service ]; then
                             systemctl enable lightdm
                             systemctl set-default graphical.target
                         fi
-                        update-initramfs -u -k all
                     '
-                    KVER="$(ls -1 "${MNT_DIR}/lib/modules" | sort -V | tail -n 1)"
-                    mkdir -p "${MNT_DIR}/boot/dtbs/${KVER}/allwinner"
-                    cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${MNT_DIR}/boot/dtbs/${KVER}/allwinner/sun50i-a64-pinebook.dtb"
                     ROOT_UUID="$(blkid -s UUID -o value "${PART_DEV}")"
                     cat <<EOF > "${MNT_DIR}/etc/fstab"
 UUID=${ROOT_UUID}  /  ext4  errors=remount-ro,noatime  0  1
@@ -302,13 +308,12 @@ EOF
                     cat > "${MNT_DIR}/boot/extlinux/extlinux.conf" <<EXLINUX_EOF
 DEFAULT linux
 LABEL linux
-    MENU LABEL Debian Trixie (Pinebook A64) ${KVER}
-    KERNEL /boot/vmlinuz-${KVER}
-    INITRD /boot/initrd.img-${KVER}
-    FDT /boot/dtbs/${KVER}/allwinner/sun50i-a64-pinebook.dtb
+    MENU LABEL Debian Trixie (Pinebook A64) ${KERNEL_VERSION}
+    KERNEL /boot/vmlinuz-${KERNEL_VERSION}
+    INITRD /boot/initrd.img-${KERNEL_VERSION}
+    FDT /boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
     APPEND console=ttyS0,115200 console=tty0 rootwait rw
 EXLINUX_EOF
-                    rm -rf "${MNT_DIR}/tmp/kernel-pkg"
                     # Flash U-Boot + SPL at sector 8 KiB when a binary is provided
                     if [ -n "${UBOOT_SPL_BIN}" ] && [ -f "${UBOOT_SPL_BIN}" ]; then
                         dd if="${UBOOT_SPL_BIN}" of="${LOOP_DEV}" bs=1024 seek=8 conv=notrunc status=none

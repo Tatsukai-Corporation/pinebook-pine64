@@ -50,7 +50,7 @@ apt-get update && apt-get install -y \
 
 After a successful build, the following are archived in `output/`:
 
-* `linux-image-*.deb` / `linux-headers-*.deb` — compiled kernel packages
+* `Image` / `System.map-<kver>` / `config-<kver>` — compiled kernel image
 * `sun50i-a64-pinebook.dtb` — PineBook Device Tree binary
 * `pinebook-trixie-arm64-YY.MM.DD.img.xz` — compressed bootable SD image (CalVer)
 

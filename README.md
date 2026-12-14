@@ -52,7 +52,8 @@ After a successful build, the following are archived in `output/`:
 
 * `Image` / `System.map-<kver>` / `config-<kver>` — compiled kernel image
 * `sun50i-a64-pinebook.dtb` — PineBook Device Tree binary
-* `pinebook-trixie-arm64-YY.MM.DD.img.xz` — compressed bootable SD image (CalVer)
+* `pinebook-trixie-arm64-YY.MM.DD.img.xz` — compressed bootable SD image (CalVer) — created only when the Jenkins agent has `losetup`/`mkfs.ext4` (Linux agents). On macOS agents, this is replaced by the tarball below.
+* `pinebook-image-files-YY.MM.DD.tar.gz` — tarball with rootfs, kernel, DTB and `create-sd-image.sh` for creating the bootable SD image on a Debian builder (guillem@192.168.1.4 or .5) with passwordless sudo.
 
 ## Flashing the image
 

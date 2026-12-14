@@ -292,33 +292,109 @@ EOF
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # The Create Bootable SD Image stage requires loop devices,
-                    # mount, chroot and root access, which are not available on
-                    # the macOS Jenkins agent. Instead of creating a bootable
-                    # .img here, we package the rootfs and kernel files into a
-                    # tarball that can be used with scripts/create-sd-image.sh
-                    # on a Debian builder (guillem@192.168.1.4 or .5) which has
-                    # passwordless sudo and full Linux block device support.
-                    STAGING_DIR="${WORK_DIR}/image-staging"
-                    rm -rf "${STAGING_DIR}"
-                    mkdir -p "${STAGING_DIR}/rootfs"
-                    tar cf - -C "${ROOTFS_DIR}" . | tar xf - -C "${STAGING_DIR}/rootfs"
-                    cp "${OUT_DIR}/Image" "${STAGING_DIR}/"
-                    cp "${OUT_DIR}"/System.map-* "${STAGING_DIR}/"
-                    cp "${OUT_DIR}"/config-* "${STAGING_DIR}/"
-                    cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${STAGING_DIR}/"
-                    cp "${WORK_DIR}/kernel-version" "${STAGING_DIR}/"
-                    cp -a "${WORK_DIR}/kernel-install" "${STAGING_DIR}/"
-                    cp scripts/create-sd-image.sh "${STAGING_DIR}/"
-
-                    # Package everything into a tarball
-                    TARBALL="${OUT_DIR}/pinebook-image-files-${VERSION}.tar.gz"
-                    rm -f "${TARBALL}"
-                    tar czf "${TARBALL}" -C "${STAGING_DIR}" .
-                    echo "Image files tarball: ${TARBALL}"
-                    echo "To create the bootable SD image on a Debian builder, run:"
-                    echo "  scp ${TARBALL} guillem@192.168.1.4:/tmp/"
-                    echo "  ssh guillem@192.168.1.4 'cd /tmp && tar xzf pinebook-image-files-${VERSION}.tar.gz && sudo ./create-sd-image.sh . . pinebook-trixie-arm64-${VERSION}.img 6'"
+                    # Try to create a bootable SD image locally. This requires
+                    # losetup, mkfs.ext4, mount and chroot — available on Linux
+                    # agents but not on macOS. If unavailable, fall back to
+                    # packaging the image files as a tarball for a Debian builder.
+                    if command -v losetup >/dev/null 2>&1 \
+                       && command -v mkfs.ext4 >/dev/null 2>&1 \
+                       && command -v mount >/dev/null 2>&1; then
+                        echo "Creating bootable SD image locally..."
+                        IMG_PATH="${OUT_DIR}/${IMG_NAME}"
+                        MNT_DIR="${WORK_DIR}/mnt-root"
+                        mkdir -p "${MNT_DIR}"
+                        rm -f "${IMG_PATH}"
+                        truncate -s "${IMG_SIZE_GB}G" "${IMG_PATH}"
+                        # msdos partition table, first 16 MiB left free for U-Boot/SPL
+                        parted -s "${IMG_PATH}" mklabel msdos
+                        parted -s "${IMG_PATH}" mkpart primary ext4 16MiB 100%
+                        LOOP_DEV="$(losetup --find --show --partscan "${IMG_PATH}")"
+                        cleanup() {
+                            set +e
+                            mountpoint -q "${MNT_DIR}/dev/pts" && umount -lf "${MNT_DIR}/dev/pts"
+                            mountpoint -q "${MNT_DIR}/dev" && umount -lf "${MNT_DIR}/dev"
+                            mountpoint -q "${MNT_DIR}/proc" && umount -lf "${MNT_DIR}/proc"
+                            mountpoint -q "${MNT_DIR}/sys" && umount -lf "${MNT_DIR}/sys"
+                            mountpoint -q "${MNT_DIR}" && umount -lf "${MNT_DIR}"
+                            [ -n "${LOOP_DEV:-}" ] && losetup -d "${LOOP_DEV}" 2>/dev/null || true
+                        }
+                        trap cleanup EXIT
+                        PART_DEV="${LOOP_DEV}p1"
+                        for _ in $(seq 1 20); do
+                            [ -b "${PART_DEV}" ] && break
+                            sleep 0.25
+                        done
+                        mkfs.ext4 -F -L "debian-root" "${PART_DEV}"
+                        mount "${PART_DEV}" "${MNT_DIR}"
+                        cp -a "${ROOTFS_DIR}/." "${MNT_DIR}/"
+                        # Install the compiled kernel directly into the image
+                        . "${WORK_DIR}/kernel-version"
+                        export KERNEL_VERSION
+                        mkdir -p "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner"
+                        cp "${OUT_DIR}/Image" "${MNT_DIR}/boot/vmlinuz-${KERNEL_VERSION}"
+                        cp "${OUT_DIR}/System.map-${KERNEL_VERSION}" "${MNT_DIR}/boot/System.map-${KERNEL_VERSION}"
+                        cp "${OUT_DIR}/config-${KERNEL_VERSION}" "${MNT_DIR}/boot/config-${KERNEL_VERSION}"
+                        cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}" "${MNT_DIR}/lib/modules/"
+                        cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb"
+                        mount --bind /dev "${MNT_DIR}/dev"
+                        mount --bind /dev/pts "${MNT_DIR}/dev/pts"
+                        mount -t proc proc "${MNT_DIR}/proc"
+                        mount -t sysfs sys "${MNT_DIR}/sys"
+                        chroot "${MNT_DIR}" /bin/bash -euo pipefail -c '
+                            depmod -a "${KERNEL_VERSION}"
+                            update-initramfs -c -k "${KERNEL_VERSION}"
+                            systemctl enable NetworkManager
+                            if [ -e /lib/systemd/system/lightdm.service ]; then
+                                systemctl enable lightdm
+                                systemctl set-default graphical.target
+                            fi
+                        '
+                        ROOT_UUID="$(blkid -s UUID -o value "${PART_DEV}")"
+                        cat <<EOF > "${MNT_DIR}/etc/fstab"
+UUID=${ROOT_UUID}  /  ext4  errors=remount-ro,noatime  0  1
+EOF
+                        # Generate extlinux.conf manually (u-boot-update is not available as a Debian package)
+                        mkdir -p "${MNT_DIR}/boot/extlinux"
+                        cat > "${MNT_DIR}/boot/extlinux/extlinux.conf" <<EXLINUX_EOF
+DEFAULT linux
+LABEL linux
+    MENU LABEL Debian Trixie (Pinebook A64) ${KERNEL_VERSION}
+    KERNEL /boot/vmlinuz-${KERNEL_VERSION}
+    INITRD /boot/initrd.img-${KERNEL_VERSION}
+    FDT /boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
+    APPEND console=ttyS0,115200 console=tty0 rootwait rw
+EXLINUX_EOF
+                        # Flash U-Boot + SPL at sector 8 KiB when a binary is provided
+                        if [ -n "${UBOOT_SPL_BIN}" ] && [ -f "${UBOOT_SPL_BIN}" ]; then
+                            dd if="${UBOOT_SPL_BIN}" of="${LOOP_DEV}" bs=1024 seek=8 conv=notrunc status=none
+                        fi
+                        sync
+                        cleanup
+                        trap - EXIT
+                        xz -T0 -k -f "${IMG_PATH}"
+                        echo "Bootable SD image created: ${IMG_PATH}.xz"
+                    else
+                        echo "losetup/mkfs.ext4 not available — creating image files tarball instead"
+                        echo "To create the bootable SD image on a Debian builder, run:"
+                        echo "  scp pinebook-image-files-*.tar.gz guillem@192.168.1.4:/tmp/"
+                        echo "  ssh guillem@192.168.1.4 'cd /tmp && tar xzf pinebook-image-files-*.tar.gz && sudo ./create-sd-image.sh . . pinebook-trixie-arm64-${VERSION}.img ${IMG_SIZE_GB}'"
+                        # Package everything into a tarball for the Debian builder
+                        STAGING_DIR="${WORK_DIR}/image-staging"
+                        rm -rf "${STAGING_DIR}"
+                        mkdir -p "${STAGING_DIR}/rootfs"
+                        tar cf - -C "${ROOTFS_DIR}" . | tar xf - -C "${STAGING_DIR}/rootfs"
+                        cp "${OUT_DIR}/Image" "${STAGING_DIR}/"
+                        cp "${OUT_DIR}"/System.map-* "${STAGING_DIR}/"
+                        cp "${OUT_DIR}"/config-* "${STAGING_DIR}/"
+                        cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${STAGING_DIR}/"
+                        cp "${WORK_DIR}/kernel-version" "${STAGING_DIR}/"
+                        cp -a "${WORK_DIR}/kernel-install" "${STAGING_DIR}/"
+                        cp scripts/create-sd-image.sh "${STAGING_DIR}/"
+                        TARBALL="${OUT_DIR}/pinebook-image-files-${VERSION}.tar.gz"
+                        rm -f "${TARBALL}"
+                        tar czf "${TARBALL}" -C "${STAGING_DIR}" .
+                        echo "Image files tarball: ${TARBALL}"
+                    fi
                 '''
             }
         }
@@ -326,7 +402,7 @@ EOF
 
     post {
         success {
-            archiveArtifacts artifacts: 'output/*.tar.gz,output/sun50i-a64-pinebook.dtb,output/Image,output/System.map-*,output/config-*', fingerprint: true
+            archiveArtifacts artifacts: 'output/*.img.xz,output/*.tar.gz,output/sun50i-a64-pinebook.dtb,output/Image,output/System.map-*,output/config-*', fingerprint: true
         }
         cleanup {
             sh '''

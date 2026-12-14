@@ -292,79 +292,52 @@ EOF
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    IMG_PATH="${OUT_DIR}/${IMG_NAME}"
-                    MNT_DIR="${WORK_DIR}/mnt-root"
-                    mkdir -p "${MNT_DIR}"
-                    rm -f "${IMG_PATH}"
-                    truncate -s "${IMG_SIZE_GB}G" "${IMG_PATH}"
-                    # msdos partition table, first 16 MiB left free for U-Boot/SPL
-                    parted -s "${IMG_PATH}" mklabel msdos
-                    parted -s "${IMG_PATH}" mkpart primary ext4 16MiB 100%
-                    LOOP_DEV="$(losetup --find --show --partscan "${IMG_PATH}")"
-                    cleanup() {
-                        set +e
-                        mountpoint -q "${MNT_DIR}/dev/pts" && umount -lf "${MNT_DIR}/dev/pts"
-                        mountpoint -q "${MNT_DIR}/dev" && umount -lf "${MNT_DIR}/dev"
-                        mountpoint -q "${MNT_DIR}/proc" && umount -lf "${MNT_DIR}/proc"
-                        mountpoint -q "${MNT_DIR}/sys" && umount -lf "${MNT_DIR}/sys"
-                        mountpoint -q "${MNT_DIR}" && umount -lf "${MNT_DIR}"
-                        [ -n "${LOOP_DEV:-}" ] && losetup -d "${LOOP_DEV}" 2>/dev/null || true
-                    }
-                    trap cleanup EXIT
-                    PART_DEV="${LOOP_DEV}p1"
-                    for _ in $(seq 1 20); do
-                        [ -b "${PART_DEV}" ] && break
-                        sleep 0.25
-                    done
-                    mkfs.ext4 -F -L "debian-root" "${PART_DEV}"
-                    mount "${PART_DEV}" "${MNT_DIR}"
-                    cp -a "${ROOTFS_DIR}/." "${MNT_DIR}/"
-                    # Install the compiled kernel directly into the image (no .deb packages,
-                    # avoids debhelper/libssl build dependencies on the agent).
-                    . "${WORK_DIR}/kernel-version"
-                    export KERNEL_VERSION
-                    mkdir -p "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner"
-                    cp "${OUT_DIR}/Image" "${MNT_DIR}/boot/vmlinuz-${KERNEL_VERSION}"
-                    cp "${OUT_DIR}/System.map-${KERNEL_VERSION}" "${MNT_DIR}/boot/System.map-${KERNEL_VERSION}"
-                    cp "${OUT_DIR}/config-${KERNEL_VERSION}" "${MNT_DIR}/boot/config-${KERNEL_VERSION}"
-                    cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}" "${MNT_DIR}/lib/modules/"
-                    cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb"
-                    mount --bind /dev "${MNT_DIR}/dev"
-                    mount --bind /dev/pts "${MNT_DIR}/dev/pts"
-                    mount -t proc proc "${MNT_DIR}/proc"
-                    mount -t sysfs sys "${MNT_DIR}/sys"
-                    chroot "${MNT_DIR}" /bin/bash -euo pipefail -c '
-                        depmod -a "${KERNEL_VERSION}"
-                        update-initramfs -c -k "${KERNEL_VERSION}"
-                        systemctl enable NetworkManager
-                        if [ -e /lib/systemd/system/lightdm.service ]; then
-                            systemctl enable lightdm
-                            systemctl set-default graphical.target
-                        fi
-                    '
-                    ROOT_UUID="$(blkid -s UUID -o value "${PART_DEV}")"
-                    cat <<EOF > "${MNT_DIR}/etc/fstab"
-UUID=${ROOT_UUID}  /  ext4  errors=remount-ro,noatime  0  1
-EOF
-                    # Generate extlinux.conf manually (u-boot-update is not available as a Debian package)
-                    mkdir -p "${MNT_DIR}/boot/extlinux"
-                    cat > "${MNT_DIR}/boot/extlinux/extlinux.conf" <<EXLINUX_EOF
-DEFAULT linux
-LABEL linux
-    MENU LABEL Debian Trixie (Pinebook A64) ${KERNEL_VERSION}
-    KERNEL /boot/vmlinuz-${KERNEL_VERSION}
-    INITRD /boot/initrd.img-${KERNEL_VERSION}
-    FDT /boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
-    APPEND console=ttyS0,115200 console=tty0 rootwait rw
-EXLINUX_EOF
-                    # Flash U-Boot + SPL at sector 8 KiB when a binary is provided
-                    if [ -n "${UBOOT_SPL_BIN}" ] && [ -f "${UBOOT_SPL_BIN}" ]; then
-                        dd if="${UBOOT_SPL_BIN}" of="${LOOP_DEV}" bs=1024 seek=8 conv=notrunc status=none
-                    fi
-                    sync
-                    cleanup
-                    trap - EXIT
-                    xz -T0 -k -f "${IMG_PATH}"
+                    # The Create Bootable SD Image stage requires loop devices,
+                    # mount, chroot and root access, which are not available on
+                    # the macOS Jenkins agent. Run it on a Debian builder via SSH
+                    # instead (both builders have passwordless sudo).
+                    DEBIAN_BUILDER="guillem@192.168.1.4"
+                    REMOTE_DIR="/tmp/pinebook-image-\$(date +%s)"
+
+                    # Create a staging directory with the layout expected by
+                    # scripts/create-sd-image.sh
+                    STAGING_DIR="${WORK_DIR}/image-staging"
+                    rm -rf "${STAGING_DIR}"
+                    mkdir -p "${STAGING_DIR}/rootfs"
+                    tar cf - -C "${ROOTFS_DIR}" . | tar xf - -C "${STAGING_DIR}/rootfs"
+                    cp "${OUT_DIR}/Image" "${STAGING_DIR}/"
+                    cp "${OUT_DIR}"/System.map-* "${STAGING_DIR}/"
+                    cp "${OUT_DIR}"/config-* "${STAGING_DIR}/"
+                    cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${STAGING_DIR}/"
+                    cp "${WORK_DIR}/kernel-version" "${STAGING_DIR}/"
+                    cp -a "${WORK_DIR}/kernel-install" "${STAGING_DIR}/"
+
+                    # Package everything into a tarball
+                    TARBALL="${WORK_DIR}/pinebook-image-files.tar.gz"
+                    rm -f "${TARBALL}"
+                    tar czf "${TARBALL}" -C "${STAGING_DIR}" .
+
+                    # Create the remote directory and copy files to the Debian builder
+                    ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" "mkdir -p ${REMOTE_DIR}"
+                    scp -o StrictHostKeyChecking=no scripts/create-sd-image.sh "${DEBIAN_BUILDER}:${REMOTE_DIR}/create-sd-image.sh"
+                    scp -o StrictHostKeyChecking=no "${TARBALL}" "${DEBIAN_BUILDER}:${REMOTE_DIR}/pinebook-image-files.tar.gz"
+
+                    # Run image creation on the Debian builder
+                    ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" \\
+                        "set -e && \\
+                         mkdir -p ${REMOTE_DIR}/work ${REMOTE_DIR}/output && \\
+                         cd ${REMOTE_DIR} && \\
+                         tar xzf pinebook-image-files.tar.gz -C work && \\
+                         chmod +x create-sd-image.sh && \\
+                         sudo ./create-sd-image.sh work output '${IMG_NAME}' '${IMG_SIZE_GB}' '${UBOOT_SPL_BIN}' && \\
+                         sudo chown -R \$(id -u):\$(id -g) output"
+
+                    # Copy the compressed image back
+                    mkdir -p "${OUT_DIR}"
+                    scp -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}:${REMOTE_DIR}/output/${IMG_NAME}.xz" "${OUT_DIR}/"
+
+                    # Clean up remote directory
+                    ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" "rm -rf ${REMOTE_DIR}" || true
                 '''
             }
         }

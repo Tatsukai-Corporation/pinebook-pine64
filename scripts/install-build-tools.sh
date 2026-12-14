@@ -13,7 +13,7 @@ set -euo pipefail
 
 TOOLS_DIR="${WORKSPACE:-$(pwd)}/.pinebook-tools"
 EXTRACT_DIR="${TOOLS_DIR}/extracted"
-REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted"
+REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted proot"
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
 
@@ -79,7 +79,7 @@ manual_install() {
     PKGS="gcc-aarch64-linux-gnu g++-aarch64-linux-gnu device-tree-compiler \
           mmdebstrap e2fsprogs parted u-boot-tools git build-essential \
           bc bison flex libssl-dev libelf-dev lz4 zstd qemu-user-static \
-          binfmt-support"
+          binfmt-support proot"
 
     ALL_PKGS=""
     for pkg in ${PKGS}; do

@@ -214,6 +214,7 @@ pipeline {
                     fi
                     mmdebstrap \\
                         --arch=arm64 \\
+                        --mode=proot \\
                         --variant=minbase \\
                         --components="main,contrib,non-free,non-free-firmware" \\
                         --include="${BASE_PKGS}${DESKTOP_PKGS}" \\

@@ -346,7 +346,7 @@ EOF
                         cp "${OUT_DIR}/Image" "${MNT_DIR}/boot/vmlinuz-${KERNEL_VERSION}"
                         cp "${OUT_DIR}/System.map-${KERNEL_VERSION}" "${MNT_DIR}/boot/System.map-${KERNEL_VERSION}"
                         cp "${OUT_DIR}/config-${KERNEL_VERSION}" "${MNT_DIR}/boot/config-${KERNEL_VERSION}"
-                        cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}" "${MNT_DIR}/lib/modules/"
+                        cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}/." "${MNT_DIR}/lib/modules/${KERNEL_VERSION}/"
                         cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb"
                         mount --bind /dev "${MNT_DIR}/dev"
                         mount --bind /dev/pts "${MNT_DIR}/dev/pts"
@@ -386,11 +386,13 @@ EXLINUX_EOF
                         xz -T0 -k -f "${IMG_PATH}"
                         echo "Bootable SD image created: ${IMG_PATH}.xz"
                     else
-                        echo "losetup cannot set up loop devices — creating image files tarball instead"
-                        echo "To create the bootable SD image on a Debian builder, run:"
-                        echo "  scp pinebook-image-files-*.tar.gz guillem@192.168.1.4:/tmp/"
-                        echo "  ssh guillem@192.168.1.4 'cd /tmp && tar xzf pinebook-image-files-*.tar.gz && sudo ./create-sd-image.sh . . pinebook-trixie-arm64-${VERSION}.img ${IMG_SIZE_GB}'"
-                        # Package everything into a tarball for the Debian builder
+                        echo "losetup cannot set up loop devices — using Debian builder via SSH"
+                        DEBIAN_BUILDER="guillem@192.168.1.4"
+                        REMOTE_DIR="/tmp/pinebook-build-${BUILD_NUMBER}"
+                        IMG_NAME_FINAL="pinebook-trixie-arm64-${VERSION}.img"
+
+                        # Create a staging directory with the layout expected by
+                        # scripts/create-sd-image.sh
                         STAGING_DIR="${WORK_DIR}/image-staging"
                         rm -rf "${STAGING_DIR}"
                         mkdir -p "${STAGING_DIR}/rootfs"
@@ -402,10 +404,27 @@ EXLINUX_EOF
                         cp "${WORK_DIR}/kernel-version" "${STAGING_DIR}/"
                         cp -a "${WORK_DIR}/kernel-install" "${STAGING_DIR}/"
                         cp scripts/create-sd-image.sh "${STAGING_DIR}/"
-                        TARBALL="${OUT_DIR}/pinebook-image-files-${VERSION}.tar.gz"
-                        rm -f "${TARBALL}"
-                        tar czf "${TARBALL}" -C "${STAGING_DIR}" .
-                        echo "Image files tarball: ${TARBALL}"
+
+                        # Copy everything to the Debian builder
+                        ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" "mkdir -p ${REMOTE_DIR}"
+                        scp -o StrictHostKeyChecking=no -r "${STAGING_DIR}/." "${DEBIAN_BUILDER}:${REMOTE_DIR}/"
+
+                        # Run create-sd-image.sh on the Debian builder
+                        ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" \
+                            "set -e && \\
+                             cd ${REMOTE_DIR} && \\
+                             chmod +x create-sd-image.sh && \\
+                             sudo ./create-sd-image.sh . . '${IMG_NAME_FINAL}' '${IMG_SIZE_GB}' '${UBOOT_SPL_BIN}' && \\
+                             sudo chown -R \$(id -u):\$(id -g) ."
+
+                        # Download the resulting .img.xz back to the agent
+                        mkdir -p "${OUT_DIR}"
+                        scp -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}:${REMOTE_DIR}/${IMG_NAME_FINAL}.xz" "${OUT_DIR}/"
+
+                        # Clean up remote directory
+                        ssh -o StrictHostKeyChecking=no "${DEBIAN_BUILDER}" "rm -rf ${REMOTE_DIR}" || true
+
+                        echo "Bootable SD image created: ${OUT_DIR}/${IMG_NAME_FINAL}.xz"
                     fi
                 '''
             }
@@ -414,7 +433,7 @@ EXLINUX_EOF
 
     post {
         success {
-            archiveArtifacts artifacts: 'output/*.img.xz,output/*.tar.gz,output/sun50i-a64-pinebook.dtb,output/Image,output/System.map-*,output/config-*', fingerprint: true
+            archiveArtifacts artifacts: 'output/*.img.xz,output/sun50i-a64-pinebook.dtb,output/Image,output/System.map-*,output/config-*', fingerprint: true
         }
         cleanup {
             sh '''

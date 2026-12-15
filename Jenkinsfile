@@ -294,9 +294,11 @@ EOF
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     # Try to create a bootable SD image locally. This requires
                     # losetup, mkfs.ext4, mount and chroot — available on Linux
-                    # agents but not on macOS. If unavailable, fall back to
-                    # packaging the image files as a tarball for a Debian builder.
-                    if command -v losetup >/dev/null 2>&1 \
+                    # agents but not on macOS (macOS has losetup but it cannot
+                    # set up loop devices for image files). Check uname to
+                    # distinguish Linux from macOS.
+                    if [ "$(uname -s)" = "Linux" ] \
+                       && command -v losetup >/dev/null 2>&1 \
                        && command -v mkfs.ext4 >/dev/null 2>&1 \
                        && command -v mount >/dev/null 2>&1; then
                         echo "Creating bootable SD image locally..."

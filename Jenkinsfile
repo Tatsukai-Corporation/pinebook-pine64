@@ -292,12 +292,23 @@ EOF
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # Test whether losetup can actually set up loop devices.
-                    # Some Linux agents (e.g. containers without CAP_SYS_ADMIN)
-                    # have losetup installed but cannot attach loop devices.
-                    # On such agents we fall back to the tarball path.
-                    LOOP_TEST="$(losetup -f 2>/dev/null)" || LOOP_TEST=""
-                    if [ -n "${LOOP_TEST}" ] \
+                    # Test whether losetup can actually attach loop devices to
+                    # files. Some agents (macOS, containers without
+                    # CAP_SYS_ADMIN) have losetup installed but cannot set up
+                    # loop devices. Create a small test file and try to attach
+                    # it; if that fails, fall back to the tarball path.
+                    LOOP_TEST_IMG="${WORK_DIR}/loop-test.img"
+                    truncate -s 1M "${LOOP_TEST_IMG}" 2>/dev/null || true
+                    TEST_LOOP="$(losetup --find --show "${LOOP_TEST_IMG}" 2>/dev/null)" || TEST_LOOP=""
+                    if [ -n "${TEST_LOOP}" ]; then
+                        losetup -d "${TEST_LOOP}" 2>/dev/null || true
+                        rm -f "${LOOP_TEST_IMG}"
+                        LOOP_AVAILABLE=1
+                    else
+                        rm -f "${LOOP_TEST_IMG}"
+                        LOOP_AVAILABLE=0
+                    fi
+                    if [ "${LOOP_AVAILABLE}" -eq 1 ] \
                        && command -v mkfs.ext4 >/dev/null 2>&1 \
                        && command -v mount >/dev/null 2>&1; then
                         echo "Creating bootable SD image locally..."

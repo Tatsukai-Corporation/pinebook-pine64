@@ -292,13 +292,12 @@ EOF
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # Try to create a bootable SD image locally. This requires
-                    # losetup, mkfs.ext4, mount and chroot — available on Linux
-                    # agents but not on macOS (macOS has losetup but it cannot
-                    # set up loop devices for image files). Check uname to
-                    # distinguish Linux from macOS.
-                    if [ "$(uname -s)" = "Linux" ] \
-                       && command -v losetup >/dev/null 2>&1 \
+                    # Test whether losetup can actually set up loop devices.
+                    # Some Linux agents (e.g. containers without CAP_SYS_ADMIN)
+                    # have losetup installed but cannot attach loop devices.
+                    # On such agents we fall back to the tarball path.
+                    LOOP_TEST="$(losetup -f 2>/dev/null)" || LOOP_TEST=""
+                    if [ -n "${LOOP_TEST}" ] \
                        && command -v mkfs.ext4 >/dev/null 2>&1 \
                        && command -v mount >/dev/null 2>&1; then
                         echo "Creating bootable SD image locally..."
@@ -376,7 +375,7 @@ EXLINUX_EOF
                         xz -T0 -k -f "${IMG_PATH}"
                         echo "Bootable SD image created: ${IMG_PATH}.xz"
                     else
-                        echo "losetup/mkfs.ext4 not available — creating image files tarball instead"
+                        echo "losetup cannot set up loop devices — creating image files tarball instead"
                         echo "To create the bootable SD image on a Debian builder, run:"
                         echo "  scp pinebook-image-files-*.tar.gz guillem@192.168.1.4:/tmp/"
                         echo "  ssh guillem@192.168.1.4 'cd /tmp && tar xzf pinebook-image-files-*.tar.gz && sudo ./create-sd-image.sh . . pinebook-trixie-arm64-${VERSION}.img ${IMG_SIZE_GB}'"

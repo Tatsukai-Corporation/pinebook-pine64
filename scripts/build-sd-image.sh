@@ -33,7 +33,12 @@ JENKINS_URL="${JENKINS_URL:-https://jenkins.tatsukai.com}"
 JOB_NAME="${JOB_NAME:-Pinebook-Pine64}"
 OUTPUT_DIR="${OUTPUT_DIR:-$(pwd)/output}"
 REMOTE_DIR="/tmp/pinebook-build-${BUILD_NUMBER}"
-IMG_NAME="pinebook-trixie-arm64-$(date +%y.%m.%d).img"
+# Extract version from tarball name: pinebook-image-files-YY.MM.DD.tar.gz -> YY.MM.DD
+VERSION="$(echo "${TARBALL_NAME}" | sed -n 's/.*pinebook-image-files-\([0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]\)\.tar\.gz/\1/p')"
+if [ -z "${VERSION}" ]; then
+    VERSION="$(date +%y.%m.%d)"
+fi
+IMG_NAME="pinebook-trixie-arm64-${VERSION}.img"
 
 mkdir -p "${OUTPUT_DIR}"
 

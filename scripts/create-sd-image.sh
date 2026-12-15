@@ -79,10 +79,11 @@ sudo cp -a "${ROOTFS_DIR}/." "${MNT_DIR}/"
 
 # Install the compiled kernel directly into the image
 mkdir -p "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner"
+mkdir -p "${MNT_DIR}/lib/modules/${KERNEL_VERSION}"
 sudo cp "${WORK_DIR}/Image" "${MNT_DIR}/boot/vmlinuz-${KERNEL_VERSION}"
 sudo cp "${WORK_DIR}/System.map-${KERNEL_VERSION}" "${MNT_DIR}/boot/System.map-${KERNEL_VERSION}"
 sudo cp "${WORK_DIR}/config-${KERNEL_VERSION}" "${MNT_DIR}/boot/config-${KERNEL_VERSION}"
-sudo cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}" "${MNT_DIR}/lib/modules/"
+sudo cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}/." "${MNT_DIR}/lib/modules/${KERNEL_VERSION}/"
 sudo cp "${WORK_DIR}/sun50i-a64-pinebook.dtb" "${MNT_DIR}/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb"
 
 # Bind mounts for chroot

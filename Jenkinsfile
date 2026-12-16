@@ -45,13 +45,13 @@ pipeline {
         )
         string(
             name: 'IMG_SIZE_GB',
-            defaultValue: '3',
-            description: 'Size of the bootable .img in GB (set to 3 to fit on a 4 GB SD card)'
+            defaultValue: '2',
+            description: 'Size of the bootable .img in GB (set to 2 to fit on a 4 GB SD card)'
         )
         booleanParam(
             name: 'INCLUDE_MATE',
-            defaultValue: true,
-            description: 'Include minimal MATE desktop + LightDM in the rootfs'
+            defaultValue: false,
+            description: 'Include minimal MATE desktop + LightDM in the rootfs (disabled by default to keep the image small; all kernel, networking and Wi-Fi drivers are always included)'
         )
     }
 

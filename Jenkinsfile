@@ -45,8 +45,8 @@ pipeline {
         )
         string(
             name: 'IMG_SIZE_GB',
-            defaultValue: '4',
-            description: 'Size of the bootable .img in GB (set to 4 to fit on a 4 GB SD card)'
+            defaultValue: '3',
+            description: 'Size of the bootable .img in GB (set to 3 to fit on a 4 GB SD card)'
         )
         booleanParam(
             name: 'INCLUDE_MATE',

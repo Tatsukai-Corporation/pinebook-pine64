@@ -310,7 +310,11 @@ EOF
                     cp scripts/create-sd-image.sh "${STAGING_DIR}/"
                     chmod +x "${STAGING_DIR}/create-sd-image.sh"
                     cd "${STAGING_DIR}"
-                    sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}" "${UBOOT_SPL_BIN}"
+                    if [ -n "${UBOOT_SPL_BIN}" ]; then
+                        sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}" "${UBOOT_SPL_BIN}"
+                    else
+                        sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}"
+                    fi
                     echo "Bootable SD image created: ${OUT_DIR}/${IMG_NAME}.xz"
                 '''
             }

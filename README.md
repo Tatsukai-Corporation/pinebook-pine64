@@ -28,8 +28,12 @@ image for the PineBook A64:
 | `KERNEL_REPO` | `https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git` | Kernel Git repository |
 | `KERNEL_REF` | `v7.3` | Kernel tag / branch / commit to build |
 | `UBOOT_SPL_BIN` | _(empty)_ | Optional path to `u-boot-sunxi-with-spl.bin` on the agent (flashed at sector 8 KiB) |
-| `IMG_SIZE_GB` | `6` | Size of the output `.img` in GB |
-| `INCLUDE_MATE` | `true` | Install minimal MATE desktop + LightDM in the rootfs |
+| `IMG_SIZE_GB` | `4` | Size of the output `.img` in GB (set to 4 to fit on a 4 GB SD card) |
+| `INCLUDE_MATE` | `true` | Install minimal MATE desktop + LightDM in the rootfs (set to `false` for a smaller image) |
+
+> **Tip:** If the image still doesn't fit on a 4 GB card, set `INCLUDE_MATE` to
+> `false` to drop the MATE desktop + LightDM packages, which significantly
+> reduces the rootfs size.
 
 The output image uses **CalVer** naming (`YY.MM.DD`, no `v` prefix, no SemVer), e.g.
 `pinebook-trixie-arm64-26.12.12.img.xz`.

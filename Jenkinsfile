@@ -310,11 +310,11 @@ EOF
                     cp scripts/create-sd-image.sh "${STAGING_DIR}/"
                     chmod +x "${STAGING_DIR}/create-sd-image.sh"
                     cd "${STAGING_DIR}"
-                    if [ -n "${UBOOT_SPL_BIN}" ]; then
-                        sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}" "${UBOOT_SPL_BIN}"
-                    else
-                        sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}"
-                    fi
+                    # ${UBOOT_SPL_BIN:-} avoids set -u 'parameter not set' when the
+                    # parameter is unset (Jenkins doesn't export empty env vars).
+                    # create-sd-image.sh defaults its 5th arg to '' via ${5:-} and
+                    # skips the U-Boot flash when the path is empty/missing.
+                    sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}" "${UBOOT_SPL_BIN:-}"
                     echo "Bootable SD image created: ${OUT_DIR}/${IMG_NAME}.xz"
                 '''
             }

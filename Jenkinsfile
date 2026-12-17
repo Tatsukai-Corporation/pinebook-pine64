@@ -1,21 +1,25 @@
 // Jenkins pipeline for the Pine64 PineBook (Allwinner A64, 2017).
 //
-// Cross-compiles an arm64 Linux kernel (network + panel drivers + Device Tree),
-// builds a Debian Trixie arm64 rootfs with mmdebstrap, and assembles a bootable
-// microSD card image (.img.xz) ready to flash.
+// Downloads the official Debian Installer ARM64 SD-card images for Pinebook,
+// concatenates them, optionally injects a preseed for automated MATE desktop
+// installation, and produces a bootable .img.xz ready to flash with Balena
+// Etcher or dd.
 //
-// Required on the Jenkins agent (label 'debian-builder', root or passwordless sudo
-// for mount/losetup/chroot):
-//   git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd
-//   device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools
-//   gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support
+// The Pinebook only boots via SD card. The resulting image contains the
+// official Debian text-based installer. Boot the Pinebook from this SD card,
+// run the text-based installation, and MATE will be available for selection
+// (pre-selected when INCLUDE_MATE=true).
+//
+// Reference: https://wiki.debian.org/InstallingDebianOn/PINE64/Pinebook
+//
+// Required on the Jenkins agent (label 'debian-builder', root or passwordless
+// sudo for mount/losetup):
+//   curl xz-utils parted u-boot-tools losetup
 //
 // Parameters:
-//   KERNEL_REPO   kernel git repository (default: torvalds/linux)
-//   KERNEL_REF    tag/branch/commit to build (default: v7.3)
-//   UBOOT_SPL_BIN optional path to u-boot-sunxi-with-spl.bin to flash at sector 8 KiB
-//   IMG_SIZE_GB   size of the .img in GB (default: 6)
-//   INCLUDE_MATE  install minimal MATE desktop + LightDM (default: true)
+//   DEBIAN_VERSION  Debian release for the installer (default: trixie)
+//   IMG_SIZE_GB     Size hint for the output .img in GB (must be below 15 for 16 GB SD cards)
+//   INCLUDE_MATE    Pre-select MATE desktop in the installer preseed (default: true)
 
 pipeline {
     agent { label 'debian-builder' }
@@ -29,315 +33,146 @@ pipeline {
 
     parameters {
         string(
-            name: 'KERNEL_REPO',
-            defaultValue: 'https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git',
-            description: 'Linux kernel Git repository'
-        )
-        string(
-            name: 'KERNEL_REF',
-            defaultValue: 'v7.3',
-            description: 'Kernel tag, branch or commit (e.g. v7.3, v6.12, master)'
-        )
-        string(
-            name: 'UBOOT_SPL_BIN',
-            defaultValue: '',
-            description: 'Optional path to u-boot-sunxi-with-spl.bin on the agent (flashed at sector 8 KiB)'
+            name: 'DEBIAN_VERSION',
+            defaultValue: 'trixie',
+            description: 'Debian release for the installer (trixie, bookworm, etc.)'
         )
         string(
             name: 'IMG_SIZE_GB',
-            defaultValue: '2',
-            description: 'Size of the bootable .img in GB (set to 2 to fit on a 4 GB SD card)'
+            defaultValue: '4',
+            description: 'Size hint for the output .img in GB (must be below 15 for 16 GB SD cards)'
         )
         booleanParam(
             name: 'INCLUDE_MATE',
-            defaultValue: false,
-            description: 'Include minimal MATE desktop + LightDM in the rootfs (disabled by default to keep the image small; all kernel, networking and Wi-Fi drivers are always included)'
+            defaultValue: true,
+            description: 'Pre-select MATE desktop in the installer preseed'
         )
     }
 
     environment {
         // CalVer versioning (YY.MM.DD daily build) — no SemVer, no 'v' prefix
         VERSION = "${env.BUILD_NUMBER ? new java.text.SimpleDateFormat('yy.MM.dd').format(new Date()) : 'dev'}"
-        ARCH = 'arm64'
-        CROSS_COMPILE = 'aarch64-linux-gnu-'
-        DEBIAN_FRONTEND = 'noninteractive'
         WORK_DIR = "${env.WORKSPACE}/build-work"
-        SRC_DIR = "${env.WORKSPACE}/build-work/linux-src"
-        ROOTFS_DIR = "${env.WORKSPACE}/build-work/rootfs-trixie-arm64"
         OUT_DIR = "${env.WORKSPACE}/output"
-        IMG_NAME = "pinebook-trixie-arm64-${VERSION}.img"
-        // Tools installed by scripts/install-build-tools.sh live under
-        // .pinebook-tools/extracted/. Prepend them to PATH so every stage
-        // can find them (the script's own PATH export doesn't persist across
-        // Jenkins stages).
-        PATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/bin:${env.WORKSPACE}/.pinebook-tools/extracted/usr/sbin:${env.PATH}"
-        // Shared libraries needed by the manually installed gcc / cross-gcc
-        // (e.g. libisl.so.23 for cc1). LD_LIBRARY_PATH exported by the
-        // install script doesn't persist across stages either.
-        LD_LIBRARY_PATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/lib/x86_64-linux-gnu:${env.WORKSPACE}/.pinebook-tools/extracted/usr/lib"
-        // C headers needed by the manually installed gcc (e.g. sys/types.h
-        // from libc6-dev). C_INCLUDE_PATH / CPATH exported by the install
-        // script don't persist across stages either.
-        C_INCLUDE_PATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/include"
-        CPATH = "${env.WORKSPACE}/.pinebook-tools/extracted/usr/include"
+        IMG_NAME = "pinebook-debian-installer-arm64-${VERSION}.img"
+        DEBIAN_INSTALLER_URL = "https://deb.debian.org/debian/dists/${DEBIAN_VERSION}/main/installer-arm64/current/images/netboot/SD-card-images"
         // Expose pipeline parameters as environment variables so they are
-        // visible inside single-quoted sh '''...''' blocks (Groovy does not
-        // interpolate ${params.X} there, but exported env vars reach bash).
-        KERNEL_REF = "${params.KERNEL_REF}"
-        KERNEL_REPO = "${params.KERNEL_REPO}"
+        // visible inside single-quoted sh '''...''' blocks.
+        DEBIAN_VERSION = "${params.DEBIAN_VERSION}"
         IMG_SIZE_GB = "${params.IMG_SIZE_GB}"
         INCLUDE_MATE = "${params.INCLUDE_MATE}"
-        UBOOT_SPL_BIN = "${params.UBOOT_SPL_BIN}"
     }
 
     stages {
-        stage('Install Build Dependencies') {
-            steps {
-                sh '''
-                    set -euo pipefail
-                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    chmod +x scripts/install-build-tools.sh
-                    ./scripts/install-build-tools.sh
-                '''
-            }
-        }
-
-        stage('Prepare Workspace & Check Tools') {
+        stage('Prepare Workspace') {
             steps {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     mkdir -p "${WORK_DIR}" "${OUT_DIR}"
-                    REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted"
+                '''
+            }
+        }
+
+        stage('Check Required Tools') {
+            steps {
+                sh '''
+                    set -euo pipefail
+                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
+                    REQUIRED_CMDS="curl xz losetup parted mount"
                     MISSING=""
                     for cmd in ${REQUIRED_CMDS}; do
                         if ! command -v "${cmd}" >/dev/null 2>&1; then
-                            if [ ! -x "/usr/sbin/${cmd}" ] && [ ! -x "/sbin/${cmd}" ]; then
-                                MISSING="${MISSING} ${cmd}"
-                            fi
+                            MISSING="${MISSING} ${cmd}"
                         fi
                     done
                     if [ -n "${MISSING}" ]; then
                         echo "ERROR: Missing tools on Jenkins agent:${MISSING}"
                         echo "Install them on the agent with:"
-                        echo "  apt-get update && apt-get install -y git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support"
-                        echo "Or run: ./scripts/install-build-tools.sh"
+                        echo "  apt-get update && apt-get install -y curl xz-utils parted util-linux mount"
                         exit 1
                     fi
                 '''
             }
         }
 
-        stage('Fetch Kernel Source') {
+        stage('Download Debian Installer Images') {
             steps {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    if [ ! -d "${SRC_DIR}/.git" ]; then
-                        git clone --branch "${KERNEL_REF}" --depth=1 "${KERNEL_REPO}" "${SRC_DIR}" \\
-                            || { git clone --depth=1 "${KERNEL_REPO}" "${SRC_DIR}"; git -C "${SRC_DIR}" fetch --depth=1 origin "${KERNEL_REF}"; git -C "${SRC_DIR}" checkout FETCH_HEAD; }
-                    else
-                        git -C "${SRC_DIR}" fetch --depth=1 origin "${KERNEL_REF}" || true
-                        git -C "${SRC_DIR}" checkout -f "${KERNEL_REF}" || git -C "${SRC_DIR}" checkout -f FETCH_HEAD
-                    fi
+                    cd "${WORK_DIR}"
+                    rm -rf installer
+                    mkdir -p installer
+                    cd installer
+                    echo "Downloading official Debian Installer ARM64 SD-card images for Pinebook..."
+                    echo "  Debian release: ${DEBIAN_VERSION}"
+                    echo "  URL: ${DEBIAN_INSTALLER_URL}"
+                    curl -L -f --retry 3 -o firmware.pinebook.img.gz "${DEBIAN_INSTALLER_URL}/firmware.pinebook.img.gz"
+                    curl -L -f --retry 3 -o partition.img.gz "${DEBIAN_INSTALLER_URL}/partition.img.gz"
+                    echo "Download complete."
+                    ls -la
                 '''
             }
         }
 
-        stage('Configure Kernel (ARM64 + Network + Panel)') {
+        stage('Prepare Bootable Installer Image') {
             steps {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # Host compiler (HOSTCC) needs C headers for host tools like fixdep.
-                    # The manually extracted libc6-dev headers live under
-                    # .pinebook-tools/extracted/usr/include (and possibly the
-                    # multiarch subdir). Export C_INCLUDE_PATH / CPATH so make
-                    # defconfig can find sys/types.h etc.
-                    export C_INCLUDE_PATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include:${WORKSPACE}/.pinebook-tools/extracted/usr/include/x86_64-linux-gnu:/usr/include/x86_64-linux-gnu:/usr/include"
-                    export CPATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include:${WORKSPACE}/.pinebook-tools/extracted/usr/include/x86_64-linux-gnu:/usr/include/x86_64-linux-gnu:/usr/include"
-                    cd "${SRC_DIR}"
-                    make mrproper
-                    make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" defconfig
-                    # Allwinner A64 SoC, regulators and panel/video output
-                    scripts/config --enable CONFIG_ARCH_SUNXI
-                    scripts/config --enable CONFIG_DRM_SUN4I
-                    scripts/config --module CONFIG_DRM_ANALOGIX_ANX6345
-                    scripts/config --module CONFIG_DRM_PANEL_SIMPLE
-                    scripts/config --module CONFIG_PWM_SUN4I
-                    scripts/config --enable CONFIG_BACKLIGHT_PWM
-                    scripts/config --enable CONFIG_REGULATOR_AXP20X
-                    # Wireless stack, Realtek network drivers and firmware
-                    scripts/config --enable CONFIG_WIRELESS
-                    scripts/config --module CONFIG_CFG80211
-                    scripts/config --module CONFIG_MAC80211
-                    scripts/config --enable CONFIG_WLAN
-                    scripts/config --enable CONFIG_WLAN_VENDOR_REALTEK
-                    scripts/config --module CONFIG_RTW88
-                    scripts/config --module CONFIG_RTW88_CORE
-                    scripts/config --module CONFIG_RTW88_PCI
-                    scripts/config --module CONFIG_RTW88_USB
-                    scripts/config --module CONFIG_RTW88_SDIO
-                    scripts/config --module CONFIG_RTW88_8723CS
-                    scripts/config --module CONFIG_RTW88_8703B
-                    scripts/config --module CONFIG_RTW88_8723DE
-                    scripts/config --module CONFIG_RTW88_8821CE
-                    scripts/config --module CONFIG_RTW88_8822BE
-                    scripts/config --module CONFIG_RTW88_8822CE
-                    scripts/config --enable CONFIG_NETDEVICES
-                    scripts/config --enable CONFIG_USB_NET_DRIVERS
-                    scripts/config --module CONFIG_USB_USBNET
-                    scripts/config --module CONFIG_USB_NET_AX8817X
-                    scripts/config --module CONFIG_USB_NET_AX88179_178A
-                    scripts/config --module CONFIG_USB_NET_RTL8152
-                    scripts/config --module CONFIG_R8169
-                    scripts/config --module CONFIG_REALTEK_PHY
-                    make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" olddefconfig
-                '''
-            }
-        }
+                    cd "${WORK_DIR}/installer"
+                    echo "Concatenating firmware + partition images..."
+                    zcat firmware.pinebook.img.gz partition.img.gz > "${IMG_NAME}"
+                    echo "Concatenated image:"
+                    ls -la "${IMG_NAME}"
+                    echo "Image size: $(stat -c%s "${IMG_NAME}") bytes"
 
-        stage('Cross-Compile Kernel, Modules & DTB') {
-            steps {
-                sh '''
-                    set -euo pipefail
-                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # Host compiler (HOSTCC) needs C headers for host tools.
-                    export C_INCLUDE_PATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include:${WORKSPACE}/.pinebook-tools/extracted/usr/include/x86_64-linux-gnu:/usr/include/x86_64-linux-gnu:/usr/include"
-                    export CPATH="${WORKSPACE}/.pinebook-tools/extracted/usr/include:${WORKSPACE}/.pinebook-tools/extracted/usr/include/x86_64-linux-gnu:/usr/include/x86_64-linux-gnu:/usr/include"
-                    cd "${SRC_DIR}"
-                    NPROC="$(nproc)"
-                    KVER="$(make -s kernelrelease ARCH="${ARCH}")"
-                    make -j"${NPROC}" ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" \\
-                        Image modules allwinner/sun50i-a64-pinebook.dtb
-                    # Install modules into a staging dir (no root needed with INSTALL_MOD_PATH,
-                    # and no debhelper/libssl build dependencies unlike bindeb-pkg).
-                    make -j"${NPROC}" ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" \\
-                        INSTALL_MOD_PATH="${WORK_DIR}/kernel-install" modules_install
-                    cp arch/arm64/boot/Image "${OUT_DIR}/Image"
-                    cp arch/arm64/boot/dts/allwinner/sun50i-a64-pinebook.dtb "${OUT_DIR}/sun50i-a64-pinebook.dtb"
-                    cp System.map "${OUT_DIR}/System.map-${KVER}"
-                    cp .config "${OUT_DIR}/config-${KVER}"
-                    echo "KERNEL_VERSION=${KVER}" > "${WORK_DIR}/kernel-version"
-                '''
-            }
-        }
-
-        stage('Build Debian Trixie ARM64 RootFS') {
-            steps {
-                sh '''
-                    set -euo pipefail
-                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    # Remove any previous rootfs. Build #10 (before --mode=unshare)
-                    # left root-owned files that the Jenkins user cannot delete,
-                    # and sudo -A has no askpass in Jenkins context. Try rm first;
-                    # if it fails, move the directory aside (rename only needs
-                    # write permission on the parent directory, which Jenkins has)
-                    # and create a fresh rootfs.
-                    if [ -d "${ROOTFS_DIR}" ]; then
-                        rm -rf "${ROOTFS_DIR}" 2>/dev/null || \
-                            mv "${ROOTFS_DIR}" "${ROOTFS_DIR}.old.$(date +%s)" 2>/dev/null || true
-                    fi
-                    mkdir -p "${ROOTFS_DIR}"
-                    BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo"
+                    # Inject preseed.cfg for automated MATE desktop selection
                     if [ "${INCLUDE_MATE}" = "true" ]; then
-                        DESKTOP_PKGS=",xorg,mate-desktop-environment-core,mate-themes,mate-icon-theme,network-manager,network-manager-applet,rfkill,iw,wpasupplicant,u-boot-menu"
-                    else
-                        DESKTOP_PKGS=""
+                        echo "Injecting preseed.cfg for MATE desktop installation..."
+                        LOOP_DEV="$(sudo losetup --find --show --partscan "${IMG_NAME}")"
+                        PART_DEV="${LOOP_DEV}p1"
+                        for _ in $(seq 1 20); do
+                            [ -b "${PART_DEV}" ] && break
+                            sleep 0.25
+                        done
+                        if [ ! -b "${PART_DEV}" ]; then
+                            echo "ERROR: Partition device ${PART_DEV} not available" >&2
+                            sudo losetup -d "${LOOP_DEV}" 2>/dev/null || true
+                            exit 1
+                        fi
+                        mkdir -p /mnt/pinebook-installer
+                        mount "${PART_DEV}" /mnt/pinebook-installer
+                        cp "${WORKSPACE}/preseed/pinebook-preseed.cfg" /mnt/pinebook-installer/preseed.cfg
+                        sync
+                        umount /mnt/pinebook-installer
+                        rmdir /mnt/pinebook-installer
+                        sudo losetup -d "${LOOP_DEV}"
+                        echo "Preseed injected successfully."
                     fi
-                    mmdebstrap \\
-                        --arch=arm64 \\
-                        --mode=unshare \\
-                        --variant=minbase \\
-                        --components="main,contrib,non-free,non-free-firmware" \\
-                        --include="${BASE_PKGS}${DESKTOP_PKGS}" \\
-                        trixie \\
-                        "${ROOTFS_DIR}" \\
-                        "deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware" \\
-                        "deb http://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware"
-                    # mmdebstrap --mode=unshare creates files owned by root
-                    # inside the user namespace; on the host they may not be
-                    # writable by the Jenkins user. Fix ownership so the
-                    # subsequent file edits succeed. sudo -A is used because
-                    # the Jenkins agent has no passwordless sudo in Jenkins
-                    # context; if sudo -A is not available, chown fails
-                    # silently and the following writes will surface the real
-                    # error.
-                    sudo -A chown -R "$(id -u):$(id -g)" "${ROOTFS_DIR}" 2>/dev/null || true
-                    cat <<'EOF' > "${ROOTFS_DIR}/etc/apt/sources.list"
-deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware
-deb http://deb.debian.org/debian trixie-updates main contrib non-free non-free-firmware
-deb http://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware
-EOF
-                    echo "pinebook" > "${ROOTFS_DIR}/etc/hostname"
-                    cat <<'EOF' > "${ROOTFS_DIR}/etc/hosts"
-127.0.0.1 localhost
-127.0.1.1 pinebook
-EOF
-                    # Enable NetworkManager and u-boot-menu with panel + serial console output
-                    mkdir -p "${ROOTFS_DIR}/etc/default"
-                    cat <<'EOF' > "${ROOTFS_DIR}/etc/default/u-boot"
-U_BOOT_ALTERNATIVES="default recovery"
-U_BOOT_DEFAULT="default"
-U_BOOT_MENU_LABEL="Debian Trixie (Pinebook A64)"
-U_BOOT_PARAMETERS="console=ttyS0,115200 console=tty0 rootwait rw"
-U_BOOT_FDT_DIR="/dtbs/"
-EOF
+
+                    # Copy to output directory
+                    cp "${IMG_NAME}" "${OUT_DIR}/"
+
+                    # Compress the image with xz
+                    echo "Compressing image with xz..."
+                    xz -T0 -k -f "${OUT_DIR}/${IMG_NAME}"
+                    echo "Bootable Debian installer image created: ${OUT_DIR}/${IMG_NAME}.xz"
+                    ls -la "${OUT_DIR}/"
                 '''
             }
         }
-
-        stage('Create Bootable SD Image') {
-            steps {
-                sh '''
-                    set -euo pipefail
-                    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
-                    echo "Creating bootable SD image locally on the Jenkins agent..."
-                    # Build a staging directory with the layout expected by
-                    # scripts/create-sd-image.sh, then run it directly on this
-                    # agent (no SSH to a remote Debian builder). sudo covers the
-                    # privileged operations (losetup, mount, chroot, umount).
-                    STAGING_DIR="${WORK_DIR}/image-staging"
-                    rm -rf "${STAGING_DIR}"
-                    mkdir -p "${STAGING_DIR}/rootfs"
-                    tar cf - -C "${ROOTFS_DIR}" . | tar xf - -C "${STAGING_DIR}/rootfs"
-                    cp "${OUT_DIR}/Image" "${STAGING_DIR}/"
-                    cp "${OUT_DIR}"/System.map-* "${STAGING_DIR}/"
-                    cp "${OUT_DIR}"/config-* "${STAGING_DIR}/"
-                    cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" "${STAGING_DIR}/"
-                    cp "${WORK_DIR}/kernel-version" "${STAGING_DIR}/"
-                    cp -a "${WORK_DIR}/kernel-install" "${STAGING_DIR}/"
-                    cp scripts/create-sd-image.sh "${STAGING_DIR}/"
-                    chmod +x "${STAGING_DIR}/create-sd-image.sh"
-                    cd "${STAGING_DIR}"
-                    # ${UBOOT_SPL_BIN:-} avoids set -u 'parameter not set' when the
-                    # parameter is unset (Jenkins doesn't export empty env vars).
-                    # create-sd-image.sh defaults its 5th arg to '' via ${5:-} and
-                    # skips the U-Boot flash when the path is empty/missing.
-                    sudo ./create-sd-image.sh . "${OUT_DIR}" "${IMG_NAME}" "${IMG_SIZE_GB}" "${UBOOT_SPL_BIN:-}"
-                    echo "Bootable SD image created: ${OUT_DIR}/${IMG_NAME}.xz"
-                '''
-            }
-        }
-
     }
 
     post {
         success {
-            archiveArtifacts artifacts: 'output/*.img.xz,output/sun50i-a64-pinebook.dtb,output/Image,output/System.map-*,output/config-*', fingerprint: true
+            archiveArtifacts artifacts: 'output/*.img.xz', fingerprint: true
         }
         cleanup {
             sh '''
                 set +e
-                # Build #10 created root-owned files in rootfs-trixie-arm64
-                # (mmdebstrap without --mode=unshare). Try plain rm first,
-                # fall back to sudo -A for root-owned files.
-                rm -rf "${WORK_DIR}" 2>/dev/null || \
-                    sudo -A rm -rf "${WORK_DIR}" 2>/dev/null || true
-                # Also clean up rootfs directories moved aside by the
-                # Build RootFS stage (may contain root-owned files).
-                rm -rf "${WORK_DIR}"/rootfs-trixie-arm64.old.* 2>/dev/null || \
-                    sudo -A rm -rf "${WORK_DIR}"/rootfs-trixie-arm64.old.* 2>/dev/null || true
+                rm -rf "${WORK_DIR}" 2>/dev/null || true
             '''
         }
     }

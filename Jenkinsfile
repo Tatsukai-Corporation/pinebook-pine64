@@ -289,8 +289,8 @@ EOF
                     export KERNEL_VERSION
 
                     # Inject custom kernel, DTB, modules into installer
-                    mkdir -p /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner
-                    mkdir -p /mnt/pinebook-installer/lib/modules/${KERNEL_VERSION}
+                    sudo mkdir -p /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner
+                    sudo mkdir -p /mnt/pinebook-installer/lib/modules/${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/Image" /mnt/pinebook-installer/boot/vmlinuz-${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/System.map-${KVER}" /mnt/pinebook-installer/boot/System.map-${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/config-${KVER}" /mnt/pinebook-installer/boot/config-${KERNEL_VERSION}

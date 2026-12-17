@@ -282,7 +282,7 @@ EOF
                         exit 1
                     fi
                     mkdir -p /mnt/pinebook-installer
-                    mount "${PART_DEV}" /mnt/pinebook-installer
+                    sudo mount "${PART_DEV}" /mnt/pinebook-installer
 
                     # Read kernel version
                     . "${WORK_DIR}/kernel-version"
@@ -315,7 +315,7 @@ EXLINUX_EOF
                     sudo cp /tmp/extlinux.conf /mnt/pinebook-installer/boot/extlinux/extlinux.conf
 
                     sync
-                    umount /mnt/pinebook-installer
+                    sudo umount /mnt/pinebook-installer
                     rmdir /mnt/pinebook-installer
                     sudo losetup -d "${LOOP_DEV}"
 

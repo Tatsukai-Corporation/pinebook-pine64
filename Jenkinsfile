@@ -68,6 +68,7 @@ pipeline {
         TRIXIE_IMG = "pinebook-trixie-arm64-${VERSION}.img"
         DEBIAN_VERSION = 'trixie'
         DEBIAN_INSTALLER_URL = "https://deb.debian.org/debian/dists/${DEBIAN_VERSION}/main/installer-arm64/current/images/netboot/SD-card-images"
+        KERNEL_REPO = 'https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git'
         // Expose pipeline parameters as environment variables so they are
         // visible inside single-quoted sh '''...''' blocks.
         KERNEL_REF = "${params.KERNEL_REF}"

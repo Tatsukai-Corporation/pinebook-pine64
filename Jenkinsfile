@@ -156,6 +156,9 @@ pipeline {
                     scripts/config --enable CONFIG_BACKLIGHT_PWM
                     scripts/config --enable CONFIG_REGULATOR_AXP20X
                     # Wireless stack, Realtek network drivers and firmware
+                    # RTW88_8723CS support per Debian kernel team commits:
+                    #   https://salsa.debian.org/kernel-team/linux/-/commit/4fa83252675fa7a7be2ea9e3658f5bc5653bb039 (6.12.21-1)
+                    #   https://salsa.debian.org/kernel-team/linux/-/commit/4acf7a7bb31b3bde01eb98bc02e6790bc46ee1d1 (6.13.9-1~exp1)
                     scripts/config --enable CONFIG_WIRELESS
                     scripts/config --module CONFIG_CFG80211
                     scripts/config --module CONFIG_MAC80211
@@ -225,7 +228,7 @@ pipeline {
                             mv "${ROOTFS_DIR}" "${ROOTFS_DIR}.old.$(date +%s)" 2>/dev/null || true
                     fi
                     mkdir -p "${ROOTFS_DIR}"
-                    BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo,firmware-realtek,network-manager,wpasupplicant,iw"
+                    BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo,firmware-realtek,firmware-realtek-rtl8723cs-bt,network-manager,wpasupplicant,iw"
                     if [ "${INCLUDE_MATE}" = "true" ]; then
                         DESKTOP_PKGS=",xorg,mate-desktop-environment-core,mate-themes,mate-icon-theme,lightdm,network-manager-applet,rfkill,u-boot-menu"
                     else

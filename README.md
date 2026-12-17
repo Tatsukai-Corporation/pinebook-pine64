@@ -111,6 +111,22 @@ Enabled/built as modules for the PineBook A64:
   `CONFIG_USB_NET_AX88179_178A`, `CONFIG_USB_NET_RTL8152` — USB Ethernet
 * Device Tree: `arch/arm64/boot/dts/allwinner/sun50i-a64-pinebook.dtb`
 
+## Wi-Fi firmware packages (Debian Trixie)
+
+The following firmware packages are installed in the rootfs:
+
+* `firmware-realtek` — Realtek Wi-Fi/Bluetooth firmware (includes `rtw88/rtw8723cs_fw.bin`)
+* `firmware-realtek-rtl8723cs-bt` — Realtek RTL8723CS Bluetooth firmware
+
+The kernel 7.3 build also embeds the firmware directly via `CONFIG_EXTRA_FIRMWARE`
+(`rtw88/rtw8703b_fw.bin` and `rtw88/rtw8723cs_fw.bin`), so the driver loads the
+firmware from the kernel image itself without needing a separate `/lib/firmware`
+lookup at boot time.
+
+RTW88_8723CS support follows the Debian kernel team commits:
+* https://salsa.debian.org/kernel-team/linux/-/commit/4fa83252675fa7a7be2ea9e3658f5bc5653bb039 (6.12.21-1)
+* https://salsa.debian.org/kernel-team/linux/-/commit/4acf7a7bb31b3bde01eb98bc02e6790bc46ee1d1 (6.13.9-1~exp1)
+
 ## Boot
 
 U-Boot loads the kernel + initramfs + DTB via `extlinux.conf`. Kernel command line

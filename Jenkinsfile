@@ -137,6 +137,16 @@ pipeline {
                     cd "${SRC_DIR}"
                     make mrproper
                     make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" defconfig
+                    # Download Realtek rtw88 firmware so it can be built into the kernel
+                    mkdir -p "${WORK_DIR}/firmware/rtw88"
+                    curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" \
+                        "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8703b_fw.bin" \
+                        || curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" \
+                        "https://raw.githubusercontent.com/torvalds/linux-firmware/master/rtw88/rtw8703b_fw.bin"
+                    curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8723cs_fw.bin" \
+                        "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8723cs_fw.bin" \
+                        || curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8723cs_fw.bin" \
+                        "https://raw.githubusercontent.com/torvalds/linux-firmware/master/rtw88/rtw8723cs_fw.bin"
                     # Allwinner A64 SoC, regulators and panel/video output
                     scripts/config --enable CONFIG_ARCH_SUNXI
                     scripts/config --enable CONFIG_DRM_SUN4I
@@ -156,12 +166,16 @@ pipeline {
                     scripts/config --module CONFIG_RTW88_PCI
                     scripts/config --module CONFIG_RTW88_USB
                     scripts/config --module CONFIG_RTW88_SDIO
-                    scripts/config --module CONFIG_RTW88_8723CS
+                    scripts/config --enable CONFIG_RTW88_8723CS
                     scripts/config --module CONFIG_RTW88_8703B
                     scripts/config --module CONFIG_RTW88_8723DE
                     scripts/config --module CONFIG_RTW88_8821CE
                     scripts/config --module CONFIG_RTW88_8822BE
                     scripts/config --module CONFIG_RTW88_8822CE
+                    # Built-in firmware so the kernel loads rtw8723cs firmware directly
+                    scripts/config --enable CONFIG_EXTRA_FIRMWARE
+                    scripts/config --set-str CONFIG_EXTRA_FIRMWARE "rtw88/rtw8703b_fw.bin rtw88/rtw8723cs_fw.bin"
+                    scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "${WORK_DIR}/firmware"
                     scripts/config --enable CONFIG_NETDEVICES
                     scripts/config --enable CONFIG_USB_NET_DRIVERS
                     scripts/config --module CONFIG_USB_USBNET

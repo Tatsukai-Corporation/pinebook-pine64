@@ -178,7 +178,7 @@ pipeline {
                     # Built-in firmware so the kernel loads rtw8723cs firmware directly
                     # Only enable CONFIG_EXTRA_FIRMWARE if we actually downloaded firmware files
                     if ls "${WORK_DIR}/firmware/rtw88"/*.bin 1>/dev/null 2>&1; then
-                        FW_FILES="$(ls "${WORK_DIR}/firmware/rtw88"/*.bin | xargs -I{} basename {} | sed 's/^/rtw88\//' | tr '\n' ' ')"
+                        FW_FILES="$(ls "${WORK_DIR}/firmware/rtw88"/*.bin | xargs -I{} basename {} | sed 's/^/rtw88\\//' | tr '\n' ' ')"
                         scripts/config --enable CONFIG_EXTRA_FIRMWARE
                         scripts/config --set-str CONFIG_EXTRA_FIRMWARE "${FW_FILES}"
                         scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "${WORK_DIR}/firmware"

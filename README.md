@@ -118,7 +118,6 @@ Enabled/built as modules for the PineBook A64:
 The following firmware packages are installed in the rootfs:
 
 * `firmware-realtek` — Realtek Wi-Fi/Bluetooth firmware (includes `rtw88/rtw8723cs_fw.bin`)
-* `firmware-realtek-rtl8723cs-bt` — Realtek RTL8723CS Bluetooth firmware
 
 The kernel 7.3 build also embeds the firmware directly via `CONFIG_EXTRA_FIRMWARE`
 (`rtw88/rtw8703b_fw.bin` and `rtw88/rtw8723cs_fw.bin`), so the driver loads the

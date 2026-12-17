@@ -232,7 +232,7 @@ pipeline {
                             mv "${ROOTFS_DIR}" "${ROOTFS_DIR}.old.$(date +%s)" 2>/dev/null || true
                     fi
                     mkdir -p "${ROOTFS_DIR}"
-                    BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo,firmware-realtek,firmware-realtek-rtl8723cs-bt,network-manager,wpasupplicant,iw"
+                    BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo,firmware-realtek,network-manager,wpasupplicant,iw"
                     if [ "${INCLUDE_MATE}" = "true" ]; then
                         DESKTOP_PKGS=",xorg,mate-desktop-environment-core,mate-themes,mate-icon-theme,lightdm,network-manager-applet,rfkill,u-boot-menu"
                     else

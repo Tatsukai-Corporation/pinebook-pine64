@@ -318,7 +318,7 @@ EXLINUX_EOF
                     sync
                     sudo umount /mnt/pinebook-installer
                     sudo losetup -d "${LOOP_DEV}"
-                    sudo rmdir /mnt/pinebook-installer
+                    sudo rmdir /mnt/pinebook-installer 2>/dev/null || true
 
                     # Copy to output and compress
                     cp "${INSTALLER_IMG}" "${OUT_DIR}/"

@@ -94,7 +94,7 @@ pipeline {
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
                     mkdir -p "${WORK_DIR}" "${OUT_DIR}"
-                    REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted curl xz losetup mount"
+                    REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted curl xz losetup mount dpkg-deb"
                     MISSING=""
                     for cmd in ${REQUIRED_CMDS}; do
                         if ! command -v "${cmd}" >/dev/null 2>&1; then
@@ -104,7 +104,7 @@ pipeline {
                     if [ -n "${MISSING}" ]; then
                         echo "ERROR: Missing tools on Jenkins agent:${MISSING}"
                         echo "Install them on the agent with:"
-                        echo "  apt-get update && apt-get install -y git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support curl xz-utils util-linux mount"
+                        echo "  apt-get update && apt-get install -y git build-essential bc bison flex libssl-dev libelf-dev lz4 zstd device-tree-compiler mmdebstrap mkfs.ext4 parted u-boot-tools gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static binfmt-support curl xz-utils util-linux mount dpkg-dev"
                         exit 1
                     fi
                 '''
@@ -137,16 +137,16 @@ pipeline {
                     cd "${SRC_DIR}"
                     make mrproper
                     make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" defconfig
-                    # Download Realtek rtw88 firmware so it can be built into the kernel
+                    # Download Realtek rtw88 firmware from Debian Trixie so it can be built into the kernel
+                    # Using the official Debian package ensures correct file names and versions.
                     mkdir -p "${WORK_DIR}/firmware/rtw88"
-                    curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" \
-                        "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8703b_fw.bin" \
-                        || curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" \
-                        "https://raw.githubusercontent.com/torvalds/linux-firmware/master/rtw88/rtw8703b_fw.bin"
-                    curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8723cs_fw.bin" \
-                        "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8723cs_fw.bin" \
-                        || curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8723cs_fw.bin" \
-                        "https://raw.githubusercontent.com/torvalds/linux-firmware/master/rtw88/rtw8723cs_fw.bin"
+                    FW_PACKAGES_URL="https://deb.debian.org/debian/dists/trixie/non-free-firmware/binary-arm64/Packages"
+                    FW_DEB_PATH="$(curl -sL "${FW_PACKAGES_URL}" 2>/dev/null | awk '/^Package: firmware-realtek$/{found=1} found && /^Filename:/{print $2; exit}')"
+                    if [ -n "${FW_DEB_PATH}" ]; then
+                        curl -L -f --retry 3 -o "${WORK_DIR}/firmware-realtek.deb" "https://deb.debian.org/debian/${FW_DEB_PATH}"
+                        dpkg-deb -x "${WORK_DIR}/firmware-realtek.deb" "${WORK_DIR}/firmware-extracted"
+                        cp "${WORK_DIR}/firmware-extracted"/lib/firmware/rtw88/*.bin "${WORK_DIR}/firmware/rtw88/" 2>/dev/null || true
+                    fi
                     # Allwinner A64 SoC, regulators and panel/video output
                     scripts/config --enable CONFIG_ARCH_SUNXI
                     scripts/config --enable CONFIG_DRM_SUN4I
@@ -176,9 +176,13 @@ pipeline {
                     scripts/config --module CONFIG_RTW88_8822BE
                     scripts/config --module CONFIG_RTW88_8822CE
                     # Built-in firmware so the kernel loads rtw8723cs firmware directly
-                    scripts/config --enable CONFIG_EXTRA_FIRMWARE
-                    scripts/config --set-str CONFIG_EXTRA_FIRMWARE "rtw88/rtw8703b_fw.bin rtw88/rtw8723cs_fw.bin"
-                    scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "${WORK_DIR}/firmware"
+                    # Only enable CONFIG_EXTRA_FIRMWARE if we actually downloaded firmware files
+                    if ls "${WORK_DIR}/firmware/rtw88"/*.bin 1>/dev/null 2>&1; then
+                        FW_FILES="$(ls "${WORK_DIR}/firmware/rtw88"/*.bin | xargs -I{} basename {} | sed 's/^/rtw88\//' | tr '\n' ' ')"
+                        scripts/config --enable CONFIG_EXTRA_FIRMWARE
+                        scripts/config --set-str CONFIG_EXTRA_FIRMWARE "${FW_FILES}"
+                        scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "${WORK_DIR}/firmware"
+                    fi
                     scripts/config --enable CONFIG_NETDEVICES
                     scripts/config --enable CONFIG_USB_NET_DRIVERS
                     scripts/config --module CONFIG_USB_USBNET
@@ -316,7 +320,12 @@ EOF
                     sudo cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
 
                     # Copy firmware-realtek for Wi-Fi (small, fits in installer)
-                    sudo cp -r /lib/firmware/rtw88 /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
+                    # Copy from downloaded firmware-realtek deb first, then from agent's /lib/firmware
+                    if [ -d "${WORK_DIR}/firmware/rtw88" ]; then
+                        sudo cp -r "${WORK_DIR}/firmware/rtw88" /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
+                    else
+                        sudo cp -r /lib/firmware/rtw88 /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
+                    fi
                     sudo cp -r /lib/firmware/rtl8723cs /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
 
                     # Add firmware to initrd.img so the Debian Installer can load
@@ -339,7 +348,11 @@ EOF
                             fi
                             # Copy firmware files into initrd
                             sudo mkdir -p lib/firmware/rtw88 lib/firmware/rtl8723cs
-                            sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
+                            if [ -d "${WORK_DIR}/firmware/rtw88" ]; then
+                                sudo find "${WORK_DIR}/firmware/rtw88" -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
+                            else
+                                sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
+                            fi
                             sudo find /lib/firmware/rtl8723cs -type f -exec sudo cp {} lib/firmware/rtl8723cs/ \\; 2>/dev/null || true
                             # Repack as gzipped cpio
                             sudo find . | sudo cpio -o -H newc | gzip -9 > "${INITRD}.new"

@@ -20,7 +20,9 @@ This repository contains a Jenkins pipeline that:
 The PineBook only boots via SD card. Flash either image to an SD card, boot the
 PineBook from it, and proceed.
 
-Reference: https://wiki.debian.org/InstallingDebianOn/PINE64/Pinebook
+Reference: https://wiki.debian.org/InstallingDebianOn/PINE64/Pinebook?pow_referer=https%3A%2F%2Fwww.google.com%2F
+
+Hardware: https://pine64.org/devices/pinebook/
 
 ## Files
 

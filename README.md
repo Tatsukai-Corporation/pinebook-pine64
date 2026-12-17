@@ -127,6 +127,14 @@ RTW88_8723CS support follows the Debian kernel team commits:
 * https://salsa.debian.org/kernel-team/linux/-/commit/4fa83252675fa7a7be2ea9e3658f5bc5653bb039 (6.12.21-1)
 * https://salsa.debian.org/kernel-team/linux/-/commit/4acf7a7bb31b3bde01eb98bc02e6790bc46ee1d1 (6.13.9-1~exp1)
 
+## Debian Installer firmware
+
+The `pinebook-debian-installer-arm64-*.img.xz` image includes the RTL8723CS
+firmware directly in the installer's `initrd.img`. This means the Debian
+text-based installer can load the Wi-Fi firmware during hardware detection,
+before the root filesystem is mounted. You will not see the "missing firmware"
+error for `rtw88/rtw8703b_fw.bin` or `rtw88/rtw8723cs_fw.bin` during installation.
+
 ## Boot
 
 U-Boot loads the kernel + initramfs + DTB via `extlinux.conf`. Kernel command line

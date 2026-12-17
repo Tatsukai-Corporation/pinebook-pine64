@@ -319,6 +319,35 @@ EOF
                     sudo cp -r /lib/firmware/rtw88 /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
                     sudo cp -r /lib/firmware/rtl8723cs /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
 
+                    # Add firmware to initrd.img so the Debian Installer can load
+                    # it during hardware detection (before the root filesystem
+                    # is mounted). Without this, the installer reports missing
+                    # firmware for the RTL8723CS Wi-Fi card.
+                    echo "Adding firmware to installer initrd..."
+                    find /mnt/pinebook-installer/boot -name 'initrd*' -type f 2>/dev/null | while read INITRD; do
+                        echo "  Processing: $INITRD"
+                        TMPDIR="$(mktemp -d)"
+                        (
+                            cd "$TMPDIR"
+                            # Detect compression and extract initrd
+                            if gzip -t "${INITRD}" 2>/dev/null; then
+                                zcat "${INITRD}" | sudo cpio -idmv 2>/dev/null || true
+                            elif xz -t "${INITRD}" 2>/dev/null; then
+                                xz -dc "${INITRD}" | sudo cpio -idmv 2>/dev/null || true
+                            else
+                                sudo cpio -idmv < "${INITRD}" 2>/dev/null || true
+                            fi
+                            # Copy firmware files into initrd
+                            sudo mkdir -p lib/firmware/rtw88 lib/firmware/rtl8723cs
+                            sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \; 2>/dev/null || true
+                            sudo find /lib/firmware/rtl8723cs -type f -exec sudo cp {} lib/firmware/rtl8723cs/ \; 2>/dev/null || true
+                            # Repack as gzipped cpio
+                            sudo find . | sudo cpio -o -H newc | gzip -9 > "${INITRD}.new"
+                            sudo mv "${INITRD}.new" "${INITRD}"
+                        )
+                        rm -rf "$TMPDIR"
+                    done
+
                     # Generate extlinux.conf for the custom kernel
                     sudo mkdir -p /mnt/pinebook-installer/boot/extlinux
                     cat > /tmp/extlinux.conf <<EXLINUX_EOF

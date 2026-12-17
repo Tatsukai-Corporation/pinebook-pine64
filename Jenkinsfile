@@ -292,8 +292,8 @@ EOF
                     sudo mkdir -p /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner
                     sudo mkdir -p /mnt/pinebook-installer/lib/modules/${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/Image" /mnt/pinebook-installer/boot/vmlinuz-${KERNEL_VERSION}
-                    sudo cp "${OUT_DIR}/System.map-${KVER}" /mnt/pinebook-installer/boot/System.map-${KERNEL_VERSION}
-                    sudo cp "${OUT_DIR}/config-${KVER}" /mnt/pinebook-installer/boot/config-${KERNEL_VERSION}
+                    sudo cp "${OUT_DIR}/System.map-${KERNEL_VERSION}" /mnt/pinebook-installer/boot/System.map-${KERNEL_VERSION}
+                    sudo cp "${OUT_DIR}/config-${KERNEL_VERSION}" /mnt/pinebook-installer/boot/config-${KERNEL_VERSION}
                     sudo cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}/." /mnt/pinebook-installer/lib/modules/${KERNEL_VERSION}/
                     sudo cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
 

@@ -339,8 +339,8 @@ EOF
                             fi
                             # Copy firmware files into initrd
                             sudo mkdir -p lib/firmware/rtw88 lib/firmware/rtl8723cs
-                            sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \; 2>/dev/null || true
-                            sudo find /lib/firmware/rtl8723cs -type f -exec sudo cp {} lib/firmware/rtl8723cs/ \; 2>/dev/null || true
+                            sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
+                            sudo find /lib/firmware/rtl8723cs -type f -exec sudo cp {} lib/firmware/rtl8723cs/ \\; 2>/dev/null || true
                             # Repack as gzipped cpio
                             sudo find . | sudo cpio -o -H newc | gzip -9 > "${INITRD}.new"
                             sudo mv "${INITRD}.new" "${INITRD}"

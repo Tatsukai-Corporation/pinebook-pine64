@@ -288,16 +288,17 @@ EOF
                     . "${WORK_DIR}/kernel-version"
                     export KERNEL_VERSION
 
-                    # Inject custom kernel, DTB, modules into installer
+                    # Inject custom kernel, DTB, and config into installer
+                    # (The installer's initramfs already contains the modules
+                    # needed for installation; copying all kernel modules would
+                    # exceed the limited space of the installer partition.)
                     sudo mkdir -p /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner
-                    sudo mkdir -p /mnt/pinebook-installer/lib/modules/${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/Image" /mnt/pinebook-installer/boot/vmlinuz-${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/System.map-${KERNEL_VERSION}" /mnt/pinebook-installer/boot/System.map-${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/config-${KERNEL_VERSION}" /mnt/pinebook-installer/boot/config-${KERNEL_VERSION}
-                    sudo cp -a "${WORK_DIR}/kernel-install/lib/modules/${KERNEL_VERSION}/." /mnt/pinebook-installer/lib/modules/${KERNEL_VERSION}/
                     sudo cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
 
-                    # Copy firmware-realtek for Wi-Fi
+                    # Copy firmware-realtek for Wi-Fi (small, fits in installer)
                     sudo cp -r /lib/firmware/rtw88 /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
                     sudo cp -r /lib/firmware/rtl8723cs /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
 

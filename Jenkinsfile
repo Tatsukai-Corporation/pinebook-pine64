@@ -239,6 +239,13 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
+                    # qemu-user binfmt emulation is used to run arm64 binaries on
+                    # this host. Python 3.13 (shipped by Debian Trixie) segfaults
+                    # (SIGSEGV, status -11) under qemu-user when its postinst runs
+                    # the rtupdate hook. QEMU_CPU=max and QEMU_RESERVED_VA=1gb
+                    # work around known qemu-user / Python 3.13 incompatibilities.
+                    export QEMU_CPU=max
+                    export QEMU_RESERVED_VA=1gb
                     if [ -d "${ROOTFS_DIR}" ]; then
                         rm -rf "${ROOTFS_DIR}" 2>/dev/null || \
                             mv "${ROOTFS_DIR}" "${ROOTFS_DIR}.old.$(date +%s)" 2>/dev/null || true

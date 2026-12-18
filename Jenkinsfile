@@ -137,22 +137,25 @@ pipeline {
                     cd "${SRC_DIR}"
                     make mrproper
                     make ARCH="${ARCH}" CROSS_COMPILE="${CROSS_COMPILE}" defconfig
-                    # Download Realtek rtw88 firmware from Debian Trixie so it can be built into the kernel
-                    # Using the official Debian package ensures correct file names and versions.
-                    mkdir -p "${WORK_DIR}/firmware/rtw88"
+                    # Download Realtek firmware from Debian Trixie so it can be built into the kernel
+                    # and embedded in the Debian Installer initrd. Using the official Debian package
+                    # ensures correct file names and versions for the Pinebook Pine64 (RTL8723CS Wi-Fi)
+                    # and the rtw88 family (RTL8703B).
+                    mkdir -p "${WORK_DIR}/firmware"
                     FW_PACKAGES_URL="https://deb.debian.org/debian/dists/trixie/non-free-firmware/binary-arm64/Packages"
                     FW_DEB_PATH="$(curl -sL "${FW_PACKAGES_URL}" 2>/dev/null | awk '/^Package: firmware-realtek$/{found=1} found && /^Filename:/{print $2; exit}')"
                     if [ -n "${FW_DEB_PATH}" ]; then
                         curl -L -f --retry 3 -o "${WORK_DIR}/firmware-realtek.deb" "https://deb.debian.org/debian/${FW_DEB_PATH}"
                         dpkg-deb -x "${WORK_DIR}/firmware-realtek.deb" "${WORK_DIR}/firmware-extracted"
-                        cp "${WORK_DIR}/firmware-extracted"/lib/firmware/rtw88/*.bin "${WORK_DIR}/firmware/rtw88/" 2>/dev/null || true
+                        # Copy every Realtek firmware file into WORK_DIR/firmware, preserving paths.
+                        # This covers rtlwifi/rtl8723cs_fw.bin (Pinebook Wi-Fi), rtw88/*.bin, etc.
+                        cp -a "${WORK_DIR}/firmware-extracted"/lib/firmware/. "${WORK_DIR}/firmware/" 2>/dev/null || true
                     fi
-                    # Also fetch the RTL8703B WoW firmware directly from the upstream
-                    # linux-firmware repository so it is guaranteed to be present
-                    # (the Debian firmware-realtek package may not ship every rtw88 file).
-                    # This file is required by the rtw88_8703b driver and must be in
-                    # both the built-in kernel firmware and the Debian Installer initrd
-                    # so the installer does not prompt for external firmware media.
+                    # Guarantee the specific rtw88_8703b firmware files are present even if the
+                    # Debian firmware-realtek package does not ship them. Required by the rtw88_8703b
+                    # driver so the installer never prompts for external firmware media.
+                    curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" \
+                        "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8703b_fw.bin" 2>/dev/null || true
                     curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" \
                         "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8703b_wow_fw.bin" 2>/dev/null || true
                     # Allwinner A64 SoC, regulators and panel/video output
@@ -183,10 +186,11 @@ pipeline {
                     scripts/config --module CONFIG_RTW88_8821CE
                     scripts/config --module CONFIG_RTW88_8822BE
                     scripts/config --module CONFIG_RTW88_8822CE
-                    # Built-in firmware so the kernel loads rtw8723cs firmware directly
-                    # Only enable CONFIG_EXTRA_FIRMWARE if we actually downloaded firmware files
-                    if ls "${WORK_DIR}/firmware/rtw88"/*.bin 1>/dev/null 2>&1; then
-                        FW_FILES="$(ls "${WORK_DIR}/firmware/rtw88"/*.bin | xargs -I{} basename {} | sed 's/^/rtw88\\//' | tr '\n' ' ')"
+                    # Built-in firmware so the kernel loads rtw88 / rtlwifi firmware directly.
+                    # Collect every Realtek firmware file we downloaded so the kernel image
+                    # carries them and does not need a separate /lib/firmware lookup at boot.
+                    if find "${WORK_DIR}/firmware" -type f -name '*.bin' | grep -q .; then
+                        FW_FILES="$(find "${WORK_DIR}/firmware" -type f -name '*.bin' | sed "s|^${WORK_DIR}/firmware/||" | tr '\n' ' ')"
                         scripts/config --enable CONFIG_EXTRA_FIRMWARE
                         scripts/config --set-str CONFIG_EXTRA_FIRMWARE "${FW_FILES}"
                         scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "${WORK_DIR}/firmware"
@@ -327,23 +331,31 @@ EOF
                     sudo cp "${OUT_DIR}/config-${KERNEL_VERSION}" /mnt/pinebook-installer/boot/config-${KERNEL_VERSION}
                     sudo cp "${OUT_DIR}/sun50i-a64-pinebook.dtb" /mnt/pinebook-installer/boot/dtbs/${KERNEL_VERSION}/allwinner/sun50i-a64-pinebook.dtb
 
-                    # Copy firmware-realtek for Wi-Fi (small, fits in installer)
-                    # Copy from downloaded firmware-realtek deb first, then from agent's /lib/firmware
-                    if [ -d "${WORK_DIR}/firmware/rtw88" ]; then
-                        sudo cp -r "${WORK_DIR}/firmware/rtw88" /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
-                    else
-                        sudo cp -r /lib/firmware/rtw88 /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
+                    # Copy ALL Realtek firmware into the installer partition so it is
+                    # available on the SD card after installation too.
+                    sudo mkdir -p /mnt/pinebook-installer/lib/firmware
+                    if [ -d "${WORK_DIR}/firmware" ]; then
+                        sudo cp -a "${WORK_DIR}/firmware/." /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
                     fi
-                    sudo cp -r /lib/firmware/rtl8723cs /mnt/pinebook-installer/lib/firmware/ 2>/dev/null || true
 
-                    # Add firmware to initrd.img so the Debian Installer can load
-                    # it during hardware detection (before the root filesystem
-                    # is mounted). With rtw88/rtw8703b_wow_fw.bin inside the initrd,
-                    # the installer finds the RTL8703B Wi-Fi firmware automatically
-                    # and does not prompt for external firmware media.
+                    # Add firmware to the installer initrd so the Debian Installer can load
+                    # it during hardware detection (before the root filesystem is mounted).
+                    # With the full Realtek firmware set inside the initrd, the installer
+                    # finds the Pinebook Wi-Fi firmware automatically and never prompts for
+                    # external firmware media.
                     echo "Adding firmware to installer initrd..."
-                    find /mnt/pinebook-installer/boot -name 'initrd*' -type f 2>/dev/null | while read INITRD; do
-                        echo "  Processing: $INITRD"
+                    # Search the whole mounted tree, not just /boot — the Debian Pinebook
+                    # SD-card image may store the initrd under a different path/name.
+                    FOUND_INITRD=0
+                    INITRD_FILES="$(find /mnt/pinebook-installer -type f \( -name 'initrd*' -o -name '*.img' \) 2>/dev/null || true)"
+                    for INITRD in ${INITRD_FILES}; do
+                        # Skip kernel images and DTBs, only handle initramfs-like files.
+                        case "${INITRD}" in
+                            *vmlinuz*|*Image*|*.dtb|*.dtb*) continue ;;
+                        esac
+                        [ -f "${INITRD}" ] || continue
+                        echo "  Processing initrd: $INITRD"
+                        FOUND_INITRD=1
                         TMPDIR="$(mktemp -d)"
                         (
                             cd "$TMPDIR"
@@ -352,28 +364,34 @@ EOF
                                 zcat "${INITRD}" | sudo cpio -idmv 2>/dev/null || true
                             elif xz -t "${INITRD}" 2>/dev/null; then
                                 xz -dc "${INITRD}" | sudo cpio -idmv 2>/dev/null || true
+                            elif lz4 -t "${INITRD}" 2>/dev/null; then
+                                lz4 -d "${INITRD}" - | sudo cpio -idmv 2>/dev/null || true
                             else
                                 sudo cpio -idmv < "${INITRD}" 2>/dev/null || true
                             fi
-                            # Copy firmware files into initrd
-                            sudo mkdir -p lib/firmware/rtw88 lib/firmware/rtl8723cs
-                            if [ -d "${WORK_DIR}/firmware/rtw88" ]; then
-                                sudo find "${WORK_DIR}/firmware/rtw88" -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
-                            else
-                                sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
+                            # Copy ALL Realtek firmware files into the initrd
+                            sudo mkdir -p lib/firmware
+                            if [ -d "${WORK_DIR}/firmware" ]; then
+                                sudo cp -a "${WORK_DIR}/firmware/." lib/firmware/ 2>/dev/null || true
                             fi
-                            # Explicitly guarantee the RTL8703B WoW firmware is present
-                            # in the initrd so the installer never asks for it.
+                            # Explicitly guarantee the two rtw88_8703b files are present
+                            if [ -f "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" ]; then
+                                sudo mkdir -p lib/firmware/rtw88
+                                sudo cp "${WORK_DIR}/firmware/rtw88/rtw8703b_fw.bin" lib/firmware/rtw88/
+                            fi
                             if [ -f "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" ]; then
+                                sudo mkdir -p lib/firmware/rtw88
                                 sudo cp "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" lib/firmware/rtw88/
                             fi
-                            sudo find /lib/firmware/rtl8723cs -type f -exec sudo cp {} lib/firmware/rtl8723cs/ \\; 2>/dev/null || true
                             # Repack as gzipped cpio
                             sudo find . | sudo cpio -o -H newc | gzip -9 > "${INITRD}.new"
                             sudo mv "${INITRD}.new" "${INITRD}"
                         )
                         rm -rf "$TMPDIR"
                     done
+                    if [ "${FOUND_INITRD}" -eq 0 ]; then
+                        echo "  WARNING: No initrd found in mounted installer tree; firmware was still copied to lib/firmware on the partition."
+                    fi
 
                     # Generate extlinux.conf for the custom kernel
                     sudo mkdir -p /mnt/pinebook-installer/boot/extlinux

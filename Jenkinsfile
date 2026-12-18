@@ -391,8 +391,11 @@ EOF
                                 sudo mkdir -p lib/firmware/rtw88
                                 sudo cp "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" lib/firmware/rtw88/
                             fi
-                            # Repack as gzipped cpio
-                            sudo find . | sudo cpio -o -H newc | gzip -9 > "${INITRD}.new"
+                            # Repack as gzipped cpio. Use sudo tee so the write to the
+                            # root-owned mounted partition happens as root (the shell
+                            # redirection '>' would run as the Jenkins user and fail
+                            # with Permission denied).
+                            sudo find . | sudo cpio -o -H newc | gzip -9 | sudo tee "${INITRD}.new" >/dev/null
                             sudo mv "${INITRD}.new" "${INITRD}"
                         )
                         rm -rf "$TMPDIR"

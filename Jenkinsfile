@@ -246,6 +246,14 @@ pipeline {
                     # work around known qemu-user / Python 3.13 incompatibilities.
                     export QEMU_CPU=max
                     export QEMU_RESERVED_VA=1gb
+                    # Ensure qemu-aarch64 binfmt_misc is registered so mmdebstrap
+                    # can execute arm64 binaries inside the chroot. Without this,
+                    # mmdebstrap fails with "qemu-aarch64 is not a supported
+                    # binfmt name" even when qemu-user-static is installed.
+                    if [ -x /usr/bin/qemu-aarch64-static ] && [ ! -f /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+                        echo ':qemu-aarch64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-aarch64-static:' \
+                            | sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null 2>&1 || true
+                    fi
                     if [ -d "${ROOTFS_DIR}" ]; then
                         rm -rf "${ROOTFS_DIR}" 2>/dev/null || \
                             mv "${ROOTFS_DIR}" "${ROOTFS_DIR}.old.$(date +%s)" 2>/dev/null || true

@@ -13,7 +13,7 @@ set -euo pipefail
 
 TOOLS_DIR="${WORKSPACE:-$(pwd)}/.pinebook-tools"
 EXTRACT_DIR="${TOOLS_DIR}/extracted"
-REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted proot"
+REQUIRED_CMDS="aarch64-linux-gnu-gcc dtc mmdebstrap mkfs.ext4 parted proot qemu-aarch64-static"
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
 

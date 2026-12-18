@@ -6,11 +6,11 @@
 //
 //   1. pinebook-debian-installer-arm64-YY.MM.DD.img.xz
 //      Official Debian Installer ARM64 SD card image with the custom kernel
-//      injected (text-based installer, MATE pre-selected via preseed).
+//      injected (text-based installer, Cinnamon pre-selected via preseed).
 //
 //   2. pinebook-trixie-arm64-YY.MM.DD.img.xz
 //      Pre-built Debian Trixie ARM64 system with the custom kernel installed
-//      (ready to boot, MATE desktop optional).
+//      (ready to boot, Cinnamon desktop optional).
 //
 // Reference: https://wiki.debian.org/InstallingDebianOn/PINE64/Pinebook
 //
@@ -24,7 +24,7 @@
 // Parameters:
 //   KERNEL_REF     Linux kernel tag/branch/commit (default: v7.3)
 //   IMG_SIZE_GB    Size hint for output .img in GB (must be below 15 for 16 GB SD cards)
-//   INCLUDE_MATE   Include MATE desktop in the pre-built image (default: true)
+//   INCLUDE_CINNAMON Include Cinnamon desktop in the pre-built image (default: true)
 
 pipeline {
     agent { label 'debian-builder' }
@@ -48,9 +48,9 @@ pipeline {
             description: 'Size hint for the output .img in GB (must be below 15 for 16 GB SD cards)'
         )
         booleanParam(
-            name: 'INCLUDE_MATE',
+            name: 'INCLUDE_CINNAMON',
             defaultValue: true,
-            description: 'Include MATE desktop in the pre-built Trixie image'
+            description: 'Include Cinnamon desktop in the pre-built Trixie image'
         )
     }
 
@@ -73,7 +73,7 @@ pipeline {
         // visible inside single-quoted sh '''...''' blocks.
         KERNEL_REF = "${params.KERNEL_REF}"
         IMG_SIZE_GB = "${params.IMG_SIZE_GB}"
-        INCLUDE_MATE = "${params.INCLUDE_MATE}"
+        INCLUDE_CINNAMON = "${params.INCLUDE_CINNAMON}"
     }
 
     stages {
@@ -241,8 +241,8 @@ pipeline {
                     fi
                     mkdir -p "${ROOTFS_DIR}"
                     BASE_PKGS="systemd,udev,initramfs-tools,ca-certificates,locales,console-setup,kbd,sudo,firmware-realtek,network-manager,wpasupplicant,iw"
-                    if [ "${INCLUDE_MATE}" = "true" ]; then
-                        DESKTOP_PKGS=",xorg,mate-desktop-environment-core,mate-themes,mate-icon-theme,lightdm,network-manager-applet,rfkill,u-boot-menu"
+                    if [ "${INCLUDE_CINNAMON}" = "true" ]; then
+                        DESKTOP_PKGS=",xorg,cinnamon-core,cinnamon-desktop-environment,lightdm,lightdm-gtk-greeter,network-manager-applet,rfkill,u-boot-menu"
                     else
                         DESKTOP_PKGS=""
                     fi

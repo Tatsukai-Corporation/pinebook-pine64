@@ -13,9 +13,9 @@ This repository contains a Jenkins pipeline that:
 
    * `pinebook-debian-installer-arm64-YY.MM.DD.img.xz` — Official Debian Installer ARM64
      SD card image with the custom kernel injected. Boots into the Debian text-based
-     installer. MATE desktop is pre-selected via preseed.
+     installer. Cinnamon desktop is pre-selected via preseed.
    * `pinebook-trixie-arm64-YY.MM.DD.img.xz` — Pre-built Debian Trixie ARM64 system
-     with the custom kernel installed. Ready to boot. MATE desktop optional.
+     with the custom kernel installed. Ready to boot. Cinnamon desktop optional.
 
 The PineBook only boots via SD card. Flash either image to an SD card, boot the
 PineBook from it, and proceed.
@@ -28,7 +28,7 @@ Hardware: https://pine64.org/devices/pinebook/
 
 * `Jenkinsfile` — declarative Jenkins pipeline (agent label `debian-builder`).
 * `preseed/pinebook-preseed.cfg` — preseed configuration for the Debian Installer
-  image (pre-selects MATE desktop, sets locale/keyboard/user, enables non-free-firmware).
+  image (pre-selects Cinnamon desktop, sets locale/keyboard/user, enables non-free-firmware).
 * `scripts/create-sd-image.sh` — helper used by the Trixie image stage to assemble
   the bootable SD card from the rootfs + custom kernel.
 
@@ -38,7 +38,7 @@ Hardware: https://pine64.org/devices/pinebook/
 |-----------|---------|---------|
 | `KERNEL_REF` | `v7.3` | Linux kernel tag, branch or commit to cross-compile |
 | `IMG_SIZE_GB` | `4` | Size hint for the pre-built Trixie `.img` in GB (must be below 15 for 16 GB SD cards) |
-| `INCLUDE_MATE` | `true` | Include MATE desktop + LightDM in the pre-built Trixie image |
+| `INCLUDE_CINNAMON` | `true` | Include Cinnamon desktop + LightDM in the pre-built Trixie image |
 
 The output images use **CalVer** naming (`YY.MM.DD`, no `v` prefix, no SemVer), e.g.
 `pinebook-debian-installer-arm64-26.12.17.img.xz` and
@@ -88,9 +88,9 @@ the device before running `dd` — it will erase everything on the target.**
    - Select language, keyboard, network, etc.
    - When prompted for disk partitioning, choose the target disk
      (internal eMMC `/dev/mmcblk2` or another SD card).
-   - At the **tasksel** step, **MATE desktop** is pre-selected.
+   - At the **tasksel** step, **Cinnamon desktop** is pre-selected.
    - Complete the installation and reboot.
-6. The PineBook will boot into the newly installed Debian system with MATE.
+6. The PineBook will boot into the newly installed Debian system with Cinnamon.
 
 ## Using the pre-built Trixie image
 

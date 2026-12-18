@@ -249,7 +249,7 @@ pipeline {
                     # Ensure qemu-aarch64 binfmt_misc is registered so mmdebstrap
                     # can execute arm64 binaries inside the chroot. The registration
                     # lives in a separate script to avoid Groovy parsing issues with
-                    # the binfmt_misc magic/mask byte escapes (\x7f, \x02, ...).
+                    # the binfmt_misc magic/mask byte sequences.
                     bash "${WORKSPACE}/scripts/register-binfmt-qemu.sh" 2>/dev/null || true
                     if [ -d "${ROOTFS_DIR}" ]; then
                         rm -rf "${ROOTFS_DIR}" 2>/dev/null || \

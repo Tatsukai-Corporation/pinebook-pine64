@@ -261,6 +261,14 @@ pipeline {
                         "deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware" \\
                         "deb http://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware"
                     sudo -A chown -R "$(id -u):$(id -g)" "${ROOTFS_DIR}" 2>/dev/null || true
+                    # Copy all downloaded Realtek firmware into the rootfs so the
+                    # pre-built Trixie image (img.xz) ships firmware-realtek files
+                    # (rtlwifi/rtl8723cs_fw.bin, rtw88/rtw8703b_fw.bin,
+                    # rtw88/rtw8703b_wow_fw.bin, etc.) out of the box.
+                    if [ -d "${WORK_DIR}/firmware" ]; then
+                        sudo mkdir -p "${ROOTFS_DIR}/lib/firmware"
+                        sudo cp -a "${WORK_DIR}/firmware/." "${ROOTFS_DIR}/lib/firmware/" 2>/dev/null || true
+                    fi
                     cat <<'EOF' > "${ROOTFS_DIR}/etc/apt/sources.list"
 deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware
 deb http://deb.debian.org/debian trixie-updates main contrib non-free non-free-firmware
@@ -347,7 +355,7 @@ EOF
                     # Search the whole mounted tree, not just /boot — the Debian Pinebook
                     # SD-card image may store the initrd under a different path/name.
                     FOUND_INITRD=0
-                    INITRD_FILES="$(find /mnt/pinebook-installer -type f \( -name 'initrd*' -o -name '*.img' \) 2>/dev/null || true)"
+                    INITRD_FILES="$(find /mnt/pinebook-installer -type f -name 'initrd*' 2>/dev/null; find /mnt/pinebook-installer -type f -name '*.img' 2>/dev/null || true)"
                     for INITRD in ${INITRD_FILES}; do
                         # Skip kernel images and DTBs, only handle initramfs-like files.
                         case "${INITRD}" in

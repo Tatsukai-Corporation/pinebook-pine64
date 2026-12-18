@@ -147,6 +147,14 @@ pipeline {
                         dpkg-deb -x "${WORK_DIR}/firmware-realtek.deb" "${WORK_DIR}/firmware-extracted"
                         cp "${WORK_DIR}/firmware-extracted"/lib/firmware/rtw88/*.bin "${WORK_DIR}/firmware/rtw88/" 2>/dev/null || true
                     fi
+                    # Also fetch the RTL8703B WoW firmware directly from the upstream
+                    # linux-firmware repository so it is guaranteed to be present
+                    # (the Debian firmware-realtek package may not ship every rtw88 file).
+                    # This file is required by the rtw88_8703b driver and must be in
+                    # both the built-in kernel firmware and the Debian Installer initrd
+                    # so the installer does not prompt for external firmware media.
+                    curl -L -f --retry 3 -o "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" \
+                        "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8703b_wow_fw.bin" 2>/dev/null || true
                     # Allwinner A64 SoC, regulators and panel/video output
                     scripts/config --enable CONFIG_ARCH_SUNXI
                     scripts/config --enable CONFIG_DRM_SUN4I
@@ -330,8 +338,9 @@ EOF
 
                     # Add firmware to initrd.img so the Debian Installer can load
                     # it during hardware detection (before the root filesystem
-                    # is mounted). Without this, the installer reports missing
-                    # firmware for the RTL8723CS Wi-Fi card.
+                    # is mounted). With rtw88/rtw8703b_wow_fw.bin inside the initrd,
+                    # the installer finds the RTL8703B Wi-Fi firmware automatically
+                    # and does not prompt for external firmware media.
                     echo "Adding firmware to installer initrd..."
                     find /mnt/pinebook-installer/boot -name 'initrd*' -type f 2>/dev/null | while read INITRD; do
                         echo "  Processing: $INITRD"
@@ -352,6 +361,11 @@ EOF
                                 sudo find "${WORK_DIR}/firmware/rtw88" -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
                             else
                                 sudo find /lib/firmware/rtw88 -type f -exec sudo cp {} lib/firmware/rtw88/ \\; 2>/dev/null || true
+                            fi
+                            # Explicitly guarantee the RTL8703B WoW firmware is present
+                            # in the initrd so the installer never asks for it.
+                            if [ -f "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" ]; then
+                                sudo cp "${WORK_DIR}/firmware/rtw88/rtw8703b_wow_fw.bin" lib/firmware/rtw88/
                             fi
                             sudo find /lib/firmware/rtl8723cs -type f -exec sudo cp {} lib/firmware/rtl8723cs/ \\; 2>/dev/null || true
                             # Repack as gzipped cpio

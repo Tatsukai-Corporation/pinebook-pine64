@@ -266,6 +266,7 @@ pipeline {
                         --arch=arm64 \\
                         --mode=unshare \\
                         --variant=minbase \\
+                        --qemu=/usr/bin/qemu-aarch64-static \\
                         --components="main,contrib,non-free,non-free-firmware" \\
                         --include="${BASE_PKGS}${DESKTOP_PKGS}" \\
                         trixie \\
